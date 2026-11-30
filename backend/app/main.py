@@ -1,5 +1,7 @@
 """Sabertask Sales: FastAPI serving the JSON API and the SPA."""
 
+import re
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import (
     FileResponse, HTMLResponse, JSONResponse, RedirectResponse,
@@ -15,7 +17,7 @@ from .api import (
     clients, companies, deals, hubspot, leads, mail, meta, quotes, reports, settings,
     tasks, transfer,
 )
-from .seed import seed_if_empty, sync_passwords
+from .seed import DESKS, seed_if_empty, sync_passwords
 from .serializers import user_dict
 
 app = FastAPI(title=config.APP_NAME, docs_url=None, redoc_url=None)
@@ -94,13 +96,35 @@ app.include_router(transfer.router)
 app.include_router(hubspot.router)
 
 
+# Everything between these two comments is for a laptop only. The page is
+# rendered rather than served raw so the server can cut it out, which is the
+# one reliable place to decide it: a template cannot know what password the
+# server accepts, and a frontend check would ship the secret anyway and then
+# hide it with CSS.
+LOCAL_ONLY = re.compile(r"<!--local-only-->.*?<!--/local-only-->", re.DOTALL)
+
+
 @app.get("/login", response_class=HTMLResponse)
 def login_page():
-    """Rendered rather than served raw, so the password shown on the page is the
-    one the server actually accepts. Deployments override it with an env var,
-    and a hint that says otherwise is worse than no hint."""
+    """Rendered rather than served raw, because what this page may say depends
+    on where it is running.
+
+    On a laptop it fills in the default password and lists the desk accounts,
+    which is what makes the thing pleasant to work on. On a real deployment it
+    does neither. It used to do both everywhere, which meant this public page
+    printed the customer's own password to anybody who opened it: once in the
+    hint and once, in plain text, in the value of the password field.
+    """
     html = (config.FRONTEND_DIR / "login.html").read_text()
-    return HTMLResponse(html.replace("{{APP_PASSWORD}}", config.APP_PASSWORD))
+    if config.is_local_password():
+        return HTMLResponse(html
+                            .replace("{{APP_PASSWORD}}", config.APP_PASSWORD)
+                            .replace("{{APP_EMAIL}}", DESKS[0]["email"]))
+    # Nothing is filled in and nothing is hinted at. A browser that has signed
+    # in here before offers the address itself.
+    return HTMLResponse(LOCAL_ONLY.sub("", html)
+                        .replace("{{APP_PASSWORD}}", "")
+                        .replace("{{APP_EMAIL}}", ""))
 
 
 @app.get("/login.html")

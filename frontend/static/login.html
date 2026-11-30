@@ -18,7 +18,7 @@
     <p class="tag">Sales platform</p>
     <div class="field">
       <label for="email">Email</label>
-      <input id="email" type="email" autocomplete="username" value="sabertask@think-studio.com" required>
+      <input id="email" type="email" autocomplete="username" value="{{APP_EMAIL}}" required>
     </div>
     <div class="field">
       <label for="password">Password</label>
@@ -26,6 +26,7 @@
     </div>
     <button class="btn primary" style="width:100%" type="submit">Sign in</button>
     <div class="err" id="err"></div>
+    <!--local-only-->
     <div class="demo-hint">
       Accounts, password <b>{{APP_PASSWORD}}</b><br>
       <b>sabertask@think-studio.com</b> owner, sees every industry<br>
@@ -35,6 +36,7 @@
       <p style="margin:12px 0 0">Real companies, found on the public map. The
       pipeline starts empty and fills up as you search.</p>
     </div>
+    <!--/local-only-->
   </form>
 </div>
 <script>

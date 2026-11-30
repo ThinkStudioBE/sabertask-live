@@ -33,7 +33,17 @@ SESSION_SECURE = os.getenv("SESSION_SECURE", "false").strip().lower() not in {
     "0", "false", "no", "off",
 }
 
-APP_PASSWORD = os.getenv("SABERTASK_PASSWORD", "Sabertask2026!")
+# The password for every desk account. The default is for running this on a
+# laptop; a deployment sets SABERTASK_PASSWORD and the login page then stops
+# helping people in, which is the whole point of keeping the default visible
+# here and nowhere else.
+DEFAULT_APP_PASSWORD = "Sabertask2026!"
+APP_PASSWORD = os.getenv("SABERTASK_PASSWORD", DEFAULT_APP_PASSWORD)
+
+
+def is_local_password() -> bool:
+    """True while this installation still uses the laptop default."""
+    return APP_PASSWORD == DEFAULT_APP_PASSWORD
 
 # ----------------------------------------------------------------- currency ---
 # Sabertask's own market signals are Danish, so the pipeline is kept in kroner.
