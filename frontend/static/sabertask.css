@@ -253,6 +253,29 @@ table.list tr:last-child td { border-bottom: 0; }
 table.list tbody tr { cursor: pointer; transition: background .12s; }
 table.list tbody tr:hover { background: var(--brand-50); }
 table.list td.num, table.list th.num { text-align: right; white-space: nowrap; }
+
+/* The two buttons on a lead are the whole point of that table: judging a row
+   is the only thing anybody does there. On a narrow window the table is wider
+   than its card, and without this they scroll out of sight on the right, which
+   is how you end up with a list you cannot act on. So that one column stays
+   put while the rest slides under it.
+
+   It needs its own background, or the cells it covers show through, and it
+   needs to pick up the row hover, or the row looks broken under the cursor. */
+table.list th.act-col, table.list td.act-col {
+  position: sticky; right: 0; background: #fff;
+}
+table.list td.act-col { z-index: 3; }
+/* Sticky in both directions at once: the header corner stays above the column
+   it heads and above the rows passing under it. */
+table.list th.act-col { z-index: 6; }
+table.list tbody tr:hover td.act-col { background: var(--brand-50); }
+/* Only while there is something to slide: a shadow on a table that fits is a
+   line somebody will take for a border. */
+.list-wrap.scrolls table.list th.act-col,
+.list-wrap.scrolls table.list td.act-col {
+  box-shadow: -9px 0 11px -9px rgba(22, 28, 38, .18);
+}
 /* A seven-column table does not fit every window, and a clipped table is
    worse than one that scrolls: the columns on the right are simply gone, with
    nothing on screen to say so. Sideways is scrollable, downwards still clips,

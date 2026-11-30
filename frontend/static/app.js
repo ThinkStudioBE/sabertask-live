@@ -575,9 +575,14 @@ function hubspotPanel() {
       + '<li>Paste it below. It starts with <code>pat-</code>.</li>'
       + '</ol>'
       + '<div class="set-add">'
+      // A password field is what makes a browser think this page is a login
+      // screen, and it then fills the nearest text input, the search box up in
+      // the topbar, with the saved address. autocomplete="off" is ignored on a
+      // password field on purpose; new-password is the one a password manager
+      // honours, because it means "this is not the one you saved".
       + '<input type="password" id="hs-token" class="set-inp" '
-      + 'style="flex:1;min-width:280px" autocomplete="off" '
-      + 'spellcheck="false" placeholder="pat-eu1-...">'
+      + 'style="flex:1;min-width:280px" autocomplete="new-password" '
+      + 'name="hubspot-token" spellcheck="false" placeholder="pat-eu1-...">'
       + '<button class="btn primary" data-act="hubspot-connect">Connect '
       + 'HubSpot</button>'
       + '</div>'
@@ -794,7 +799,7 @@ function viewLeads() {
   html += '<div class="list-wrap"><table class="list"><thead><tr>'
     + '<th>Industry</th><th>Company</th><th class="hide-sm">Where</th>'
     + '<th class="hide-sm">Staff</th><th class="hide-sm">Contact</th>'
-    + '<th class="num">Fit</th><th></th></tr></thead><tbody>';
+    + '<th class="num">Fit</th><th class="act-col"></th></tr></thead><tbody>';
   data.rows.forEach(function (row) {
     html += '<tr>'
       + '<td><div class="seg-cell"><div class="seg-stripe" style="background:'
@@ -811,7 +816,7 @@ function viewLeads() {
       + '<td class="hide-sm"><div class="co-sub" style="margin:0">' + esc(row.phone || '')
       + (row.email ? '<br>' + esc(row.email) : '') + '</div></td>'
       + '<td class="num"><strong>' + row.score + '</strong></td>'
-      + '<td class="num">' + (row.status === 'new'
+      + '<td class="num act-col">' + (row.status === 'new'
           ? '<button class="btn sm" data-act="lead-dismiss" data-id="' + row.id + '">Not a fit</button> '
             + '<button class="btn primary sm" data-act="lead-add" data-id="' + row.id + '">Add</button>'
           : '<span class="stage-tag' + (row.status === 'added' ? ' won' : ' nurture') + '">'
@@ -1548,8 +1553,21 @@ function paint() {
   document.getElementById('body').innerHTML = views[state.nav]();
   renderRail();
   renderDesk();
+  markScrollers();
   if (state.nav === 'pipeline' && state.pipelineView === 'board') wireDragDrop();
 }
+
+/* Which tables are currently too wide for their card. The sticky action column
+   only casts a shadow while there is something sliding under it, and a table
+   that fits should look like a plain table. Width is not knowable from the
+   markup, so it is measured after drawing and again when the window changes. */
+function markScrollers() {
+  [].forEach.call(document.querySelectorAll('.list-wrap'), function (wrap) {
+    wrap.classList.toggle('scrolls', wrap.scrollWidth > wrap.clientWidth + 1);
+  });
+}
+
+window.addEventListener('resize', markScrollers);
 
 /* Both settings live in /api/meta as well: the country list drives filters
    everywhere and the currency drives every amount on screen, so a change to
