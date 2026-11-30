@@ -1,6 +1,6 @@
 """The customer's own HubSpot, connected by the customer.
 
-Nobody at Sabertask or at Think Studio ever signs in to a customer's CRM, and
+Nobody at Kõan, who built this, ever signs in to the customer's CRM, and
 nobody outside the customer's own HubSpot ever sees the key that connects the
 two. That is the whole reason this is a private app token rather than an OAuth
 app of ours: an OAuth app needs a client id and a secret that somebody has to

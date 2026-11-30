@@ -610,10 +610,10 @@ function hubspotPanel() {
   return '<div class="panel" style="margin-bottom:14px">'
     + '<h3 style="margin:0 0 4px">HubSpot</h3>'
     + '<div class="co-sub" style="margin-bottom:14px">Your own HubSpot, '
-    + 'connected by you with a token you make yourself. Sabertask never signs '
-    + 'in to your account and never holds a key to it: you can delete the '
-    + 'private app in HubSpot at any time and this stops working the moment '
-    + 'you do.</div>'
+    + 'connected by you with a token you make yourself. K\u00f5an, who built '
+    + 'this, never signs in to your account and never holds a key to it: you '
+    + 'can delete the private app in HubSpot at any time and this stops '
+    + 'working the moment you do.</div>'
     + body + '</div>';
 }
 
