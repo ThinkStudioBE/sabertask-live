@@ -468,8 +468,9 @@ function boardHtml(data) {
 
 function dealListHtml(data) {
   var html = '<div class="view"><div class="list-wrap"><table class="list"><thead><tr>'
-    + '<th>Industry</th><th>Company</th><th>Stage</th><th>Next step</th>'
-    + '<th>Owner</th><th class="num">Users</th><th class="num">MRR</th></tr></thead><tbody>';
+    + '<th>Industry</th><th>Company</th><th>Stage</th><th class="hide-sm">Next step</th>'
+    + '<th class="hide-sm">Owner</th><th class="num hide-sm">Users</th>'
+    + '<th class="num">MRR</th></tr></thead><tbody>';
   data.deals.forEach(function (deal) {
     html += '<tr data-deal="' + deal.id + '">'
       + '<td><div class="seg-cell"><div class="seg-stripe" style="background:' + deal.segment_color
@@ -480,12 +481,12 @@ function dealListHtml(data) {
       + '<div class="co-sub">' + esc(deal.flag) + ' ' + esc(deal.city || '') + ' &middot; '
       + esc(deal.channel_label) + '</div></td>'
       + '<td>' + stageTag(deal) + '<div class="co-sub">' + deal.days_in_stage + 'd in stage</div></td>'
-      + '<td>' + (deal.next_action
+      + '<td class="hide-sm">' + (deal.next_action
         ? esc(deal.next_action) + ' ' + dueTag(deal.next_action_date)
         : '<span style="color:#94a3b8">nothing planned</span>') + '</td>'
-      + '<td><div class="owner-cell">' + avatar(deal.owner)
+      + '<td class="hide-sm"><div class="owner-cell">' + avatar(deal.owner)
       + '<span>' + esc(deal.owner ? deal.owner.name.split(' ')[0] : '') + '</span></div></td>'
-      + '<td class="num">' + deal.seats + '</td>'
+      + '<td class="num hide-sm">' + deal.seats + '</td>'
       + '<td class="num"><strong>' + money(deal.mrr) + '</strong></td></tr>';
   });
   if (!data.deals.length) html += '<tr><td colspan="7"><div class="empty">No deals match this filter.</div></td></tr>';
@@ -510,8 +511,10 @@ function viewCompanies() {
     + '<button class="btn sm" data-act="new-company">+ Company</button></div>';
 
   html += '<div class="view"><div class="list-wrap"><table class="list"><thead><tr>'
-    + '<th>Industry</th><th>Company</th><th>Field staff</th><th>Runs today</th>'
-    + '<th>Stage</th><th>Owner</th><th class="num">Open MRR</th></tr></thead><tbody>';
+    + '<th>Industry</th><th>Company</th><th class="hide-sm">Field staff</th>'
+    + '<th class="hide-sm">Runs today</th><th class="hide-sm">Stage</th>'
+    + '<th class="hide-sm">Owner</th>'
+    + '<th class="num">Open MRR</th></tr></thead><tbody>';
   data.companies.forEach(function (company) {
     html += '<tr data-company="' + company.id + '">'
       + '<td><div class="seg-cell"><div class="seg-stripe" style="background:' + company.segment_color
@@ -522,12 +525,12 @@ function viewCompanies() {
       + ' <span class="sub-sep">&middot;</span> '
       + (company.website ? webLink(company.website) + ' <span class="sub-sep">&middot;</span> ' : '')
       + mapsLink(company) + '</div></td>'
-      + '<td>' + (company.field_staff || '-') + '<div class="co-sub">'
+      + '<td class="hide-sm">' + (company.field_staff || '-') + '<div class="co-sub">'
       + (company.sites ? company.sites + ' sites' : '') + '</div></td>'
-      + '<td style="max-width:180px"><div class="co-sub" style="margin:0">'
+      + '<td class="hide-sm" style="max-width:180px"><div class="co-sub" style="margin:0">'
       + esc(company.current_tool || '-') + '</div></td>'
-      + '<td>' + (company.stage_label ? '<span class="stage-tag">' + esc(company.stage_label) + '</span>' : '-') + '</td>'
-      + '<td><div class="owner-cell">' + avatar(company.owner)
+      + '<td class="hide-sm">' + (company.stage_label ? '<span class="stage-tag">' + esc(company.stage_label) + '</span>' : '-') + '</td>'
+      + '<td class="hide-sm"><div class="owner-cell">' + avatar(company.owner)
       + '<span>' + esc(company.owner ? company.owner.name.split(' ')[0] : '') + '</span></div></td>'
       + '<td class="num"><strong>' + money(company.open_mrr) + '</strong></td></tr>';
   });
@@ -789,7 +792,8 @@ function viewLeads() {
   }
 
   html += '<div class="list-wrap"><table class="list"><thead><tr>'
-    + '<th>Industry</th><th>Company</th><th>Where</th><th>Staff</th><th>Contact</th>'
+    + '<th>Industry</th><th>Company</th><th class="hide-sm">Where</th>'
+    + '<th class="hide-sm">Staff</th><th class="hide-sm">Contact</th>'
     + '<th class="num">Fit</th><th></th></tr></thead><tbody>';
   data.rows.forEach(function (row) {
     html += '<tr>'
@@ -800,11 +804,11 @@ function viewLeads() {
       + (row.website ? webLink(row.website) : 'no website on file')
       + ' <span class="sub-sep">&middot;</span> ' + mapsLink(row)
       + '</div></td>'
-      + '<td>' + esc(row.flag) + ' ' + esc(row.city || '')
+      + '<td class="hide-sm">' + esc(row.flag) + ' ' + esc(row.city || '')
       + '<div class="co-sub">' + esc(row.street || '') + '</div></td>'
-      + '<td>' + (row.field_staff ? row.field_staff : '-')
+      + '<td class="hide-sm">' + (row.field_staff ? row.field_staff : '-')
       + '<div class="co-sub">in the field</div></td>'
-      + '<td><div class="co-sub" style="margin:0">' + esc(row.phone || '')
+      + '<td class="hide-sm"><div class="co-sub" style="margin:0">' + esc(row.phone || '')
       + (row.email ? '<br>' + esc(row.email) : '') + '</div></td>'
       + '<td class="num"><strong>' + row.score + '</strong></td>'
       + '<td class="num">' + (row.status === 'new'
@@ -944,8 +948,9 @@ function viewClients() {
     + '</select></div>';
 
   html += '<div class="view"><div class="list-wrap"><table class="list"><thead><tr>'
-    + '<th>Industry</th><th>Client</th><th>Health</th><th>Next check-in</th>'
-    + '<th>Live since</th><th>Owner</th><th class="num">MRR</th></tr></thead><tbody>';
+    + '<th>Industry</th><th>Client</th><th>Health</th><th class="hide-sm">Next check-in</th>'
+    + '<th class="hide-sm">Live since</th><th class="hide-sm">Owner</th>'
+    + '<th class="num">MRR</th></tr></thead><tbody>';
   data.clients.forEach(function (client) {
     html += '<tr data-client="' + client.id + '">'
       + '<td><div class="seg-cell"><div class="seg-stripe" style="background:' + client.segment_color
@@ -955,10 +960,10 @@ function viewClients() {
       + client.seats + ' users</div></td>'
       + '<td><span class="health" style="background:' + client.health_color + '"></span> '
       + esc(client.health_label) + '</td>'
-      + '<td>' + (client.status === 'churned'
+      + '<td class="hide-sm">' + (client.status === 'churned'
         ? '<span class="stage-tag lost">churned</span>' : dueTag(client.next_meeting_date)) + '</td>'
-      + '<td>' + client.months_live + ' months</td>'
-      + '<td><div class="owner-cell">' + avatar(client.owner)
+      + '<td class="hide-sm">' + client.months_live + ' months</td>'
+      + '<td class="hide-sm"><div class="owner-cell">' + avatar(client.owner)
       + '<span>' + esc(client.owner ? client.owner.name.split(' ')[0] : '') + '</span></div></td>'
       + '<td class="num"><strong>' + money(client.mrr) + '</strong></td></tr>';
   });
@@ -1212,7 +1217,7 @@ function dealDrawer(payload) {
       + '</dl>';
 
     html += '<div style="margin-top:18px" class="field"><label>Next step</label>'
-      + '<div style="display:flex;gap:8px">'
+      + '<div class="step-row">'
       + '<input id="d-step" value="' + esc(deal.next_action || '') + '" placeholder="What happens next">'
       + '<input id="d-step-date" type="date" value="' + esc(deal.next_action_date || '') + '" style="max-width:160px">'
       + '<button class="btn sm primary" data-act="save-step">Save</button></div></div>';
