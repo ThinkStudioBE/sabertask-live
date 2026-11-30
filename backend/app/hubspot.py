@@ -1,12 +1,12 @@
 """The customer's own HubSpot, connected by the customer.
 
-Nobody at Kõan, who built this, ever signs in to the customer's CRM, and
-nobody outside the customer's own HubSpot ever sees the key that connects the
-two. That is the whole reason this is a private app token rather than an OAuth
-app of ours: an OAuth app needs a client id and a secret that somebody has to
-create and paste into a deployment, and whoever does that has seen them. A
-private app is made inside the customer's own portal, in one screen, and the
-token it hands out never has to pass through anybody else's hands.
+Nobody at Think Studio, who built this, ever signs in to the customer's CRM,
+and nobody outside the customer's own HubSpot ever sees the key that connects
+the two. That is the whole reason this is a private app token rather than an
+OAuth app of ours: an OAuth app needs a client id and a secret that somebody
+has to create and paste into a deployment, and whoever does that has seen
+them. A private app is made inside the customer's own portal, in one screen,
+and the token it hands out never has to pass through anybody else's hands.
 
 What the customer does, once:
 

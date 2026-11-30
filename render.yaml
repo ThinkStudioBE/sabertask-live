@@ -19,7 +19,7 @@ services:
     buildCommand: pip install -r backend/requirements.txt
     startCommand: python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
-    # Served from Kõan's own domain, think-studio.com. Render issues the certificate
+    # Served from Think Studio's own domain. Render issues the certificate
     # once the CNAME points here; the .onrender.com address keeps working.
     domains:
       - sabertask-live.think-studio.com
@@ -44,7 +44,7 @@ services:
       # HubSpot needs nothing here. The customer pastes a private app token
       # they made in their own portal into the Settings screen, and it is kept
       # in the database with the rest of the settings. No key of ours is
-      # involved, so nobody at Kõan ever holds one.
+      # involved, so nobody at Think Studio ever holds one.
       # Postgres. Everything the app learns lives here rather than on the
       # container, which is thrown away on every restart. Paste the Neon
       # connection string in the Render dashboard.
