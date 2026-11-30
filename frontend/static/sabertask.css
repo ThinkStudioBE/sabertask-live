@@ -1,29 +1,33 @@
 /* Sabertask Sales.
-   Palette lifted from sabertask.com: primary #4462f8, ink #0a0f18,
-   slate background #f1f5f9. Headings in Plus Jakarta Sans, body in Inter,
-   which is what their own site loads.
+   Taken from sabertask.com, measured rather than guessed: primary #4462f8,
+   which is the fill on their own Book a demo button, ink #0a0f18 from their
+   body text, surface #f9fafb, borders #d5dae2. Headings in Plus Jakarta Sans,
+   body in Inter, which is exactly what their site loads.
 
-   The hues are theirs, the saturation is not. A pipeline is read for hours at a
-   time and every row carries an industry colour, a stage tag and a due pill, so
-   the screen holds dozens of coloured marks at once. At full saturation they all
-   shout and nothing reads as urgent; muted, the few things that should catch the
-   eye still do. Keep new colours in this range: roughly 30-40% saturation. */
+   The brand blue is theirs at full strength, because it appears in few places:
+   the primary button, the active tab, a highlight. The colours that repeat on
+   every row are a different matter and stay muted on purpose. A pipeline is
+   read for hours at a time and each row carries an industry colour, a stage tag
+   and a due pill, so the screen holds dozens of coloured marks at once. At full
+   saturation they all shout and nothing reads as urgent. So: the brand colour
+   is the brand's; industry, stage and due colours stay around 30-40%
+   saturation, and new ones in that group belong in that range too. */
 
 :root {
-  --brand: #4a5cb8;
-  --brand-dark: #36458f;
-  --brand-mid: #8490c8;
-  --brand-light: #a7b0db;
-  --brand-100: #dfe3f2;
-  --brand-50: #f0f2f9;
-  --ink: #161c26;
-  --ink-2: #1b2230;
-  --ink-3: #26303f;
-  --bg: #f1f5f9;
+  --brand: #4462f8;
+  --brand-dark: #2d49d6;
+  --brand-mid: #8b9df9;
+  --brand-light: #b3c0fb;
+  --brand-100: #dde3fe;
+  --brand-50: #eef1ff;
+  --ink: #0a0f18;
+  --ink-2: #111827;
+  --ink-3: #1d2635;
+  --bg: #f9fafb;
   --card: #ffffff;
-  --line: #e2e8f0;
-  --line-soft: #eef2f7;
-  --text: #0f172a;
+  --line: #d5dae2;
+  --line-soft: #eceff3;
+  --text: #0a0f18;
   --muted: #64748b;
   --dim: #94a3b8;
   --green: #5a8a66;
@@ -66,11 +70,10 @@ a { color: var(--brand); }
   padding: 14px 0 18px; gap: 6px;
   position: sticky; top: 0; height: 100vh;
 }
+/* Their mark, the same file the favicon uses. It was a gradient tile with an S
+   in it, which is a logo nobody drew. */
 .rail .mark {
-  width: 36px; height: 36px; border-radius: 10px; margin-bottom: 16px;
-  background: linear-gradient(135deg, var(--brand-light), var(--brand-dark));
-  display: grid; place-items: center;
-  font: 800 17px 'Plus Jakarta Sans', sans-serif; color: #fff;
+  width: 30px; height: 30px; margin-bottom: 18px; display: block;
 }
 .rail button {
   width: 46px; height: 44px; border: 0; border-radius: 11px; background: transparent;
@@ -106,8 +109,19 @@ a { color: var(--brand); }
   padding: 13px 22px; background: #fff; border-bottom: 1px solid var(--line);
   position: sticky; top: 0; z-index: 30;
 }
-.wordmark { font: 800 19px 'Plus Jakarta Sans', sans-serif; color: var(--ink); white-space: nowrap; }
-.wordmark span { color: var(--brand); }
+/* Their own logo, not a wordmark typed out in a font that happens to be close.
+   Height drives it and the width follows the file's own ratio, so the lettering
+   keeps the spacing it was drawn with.
+
+   The topbar carries the lettering only, because the mark is already at the top
+   of the rail two centimetres to the left and the same mark twice on one screen
+   reads as a mistake. The login screen has no rail, so there it is the full
+   lockup, mark and all. */
+.wordmark { height: 20px; width: auto; display: block; flex: 0 0 auto; }
+/* On a phone the rail is a bottom bar and the mark is not on screen at all, so
+   there the topbar carries the full lockup instead of the lettering alone. One
+   of the two is always hidden. */
+.wordmark.lockup { display: none; }
 .topbar .view-name {
   font: 600 13px Inter, sans-serif; color: var(--muted);
   padding-left: 14px; margin-left: 2px; border-left: 1px solid var(--line);
@@ -519,7 +533,7 @@ table.list tbody tr:hover td.act-col { background: var(--brand-50); }
 }
 .login-card { background: #fff; border-radius: 16px; padding: 34px; width: min(400px, 100%);
               box-shadow: var(--shadow-lg); }
-.login-card .wordmark { font-size: 26px; text-align: center; }
+.login-card .wordmark { height: 32px; margin: 0 auto 4px; }
 .login-card p.tag { text-align: center; color: var(--muted); font-size: 12.5px; margin: 7px 0 24px; }
 .login-card .err { color: var(--red); font-size: 12.5px; min-height: 18px; margin-top: 9px; }
 .login-card .demo-hint {
@@ -573,6 +587,8 @@ table.list tbody tr:hover td.act-col { background: var(--brand-50); }
   /* The topbar in two rows: the brand and the actions, then the search at full
      width underneath, which is the one control somebody actually types in. */
   .topbar { flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; }
+  .wordmark { display: none; }
+  .wordmark.lockup { display: block; height: 22px; }
   .topbar .view-name { display: none; }
   .topbar .grow { display: none; }
   .search { order: 10; flex: 1 1 100%; max-width: none; }

@@ -23,7 +23,7 @@ from .models import User
 
 PUBLIC_PATHS = {
     "/login", "/api/login", "/api/logout", "/api/health",
-    "/favicon.svg", "/sabertask.css", "/assets/sabertask-logo.png", "/robots.txt",
+    "/sabertask.css", "/robots.txt",
 }
 # Quote pages sit behind the login too. A real deployment would want them
 # shareable with the customer; this one is reachable on a public URL and the

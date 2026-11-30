@@ -221,7 +221,7 @@ var NAV = [
 
 function renderRail() {
   var due = (state.data.today && state.data.today.due_now) || 0;
-  var html = '<div class="mark">S</div>';
+  var html = '<img class="mark" src="/assets/sabertask-mark.png" alt="">';
   NAV.forEach(function (item) {
     var badge = (item.key === 'today' && due) ? '<span class="badge">' + due + '</span>' : '';
     html += '<button data-nav="' + item.key + '" class="' + (state.nav === item.key ? 'on' : '') + '" title="'
