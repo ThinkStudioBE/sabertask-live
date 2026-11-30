@@ -539,31 +539,48 @@ function viewCompanies() {
 
 /* --------------------------------------------------------------- SETTINGS */
 
-/* The customer's own CRM, connected by the customer.
+/* The customer's own CRM, connected by the customer, with the customer's own
+   token.
 
-   Nobody here ever signs in to a customer's HubSpot. They press Connect, say
-   yes on HubSpot's own screen, and come back. Three states and each one says
-   what to do next: no app keys on this installation, keys but no portal, or
-   connected and worth testing, because a customer can revoke this from their
-   side and a stored connection looks exactly like a live one until somebody
-   asks. */
+   Nobody here ever sees that token: it is typed into this field, posted once,
+   checked against HubSpot and stored. What comes back to this screen is which
+   portal answered and the token's prefix and length, never the token. Two
+   states, and each one says what to do next: not connected, with the recipe
+   for making the private app, or connected and worth testing, because a
+   customer can delete the app from their side and a stored token looks exactly
+   like a live one until somebody asks. */
 function hubspotPanel() {
   var hs = state.data.hubspot;
   if (!hs) return '';
 
   var body;
-  if (!hs.configured) {
-    body = '<div class="hs-state off"><strong>Not available yet</strong>'
-      + '<div class="co-sub">This installation has no HubSpot app keys. '
-      + 'Whoever runs it sets HUBSPOT_CLIENT_ID and HUBSPOT_CLIENT_SECRET, '
-      + 'and the button below starts working.</div></div>'
-      + '<button class="btn primary" disabled>Connect HubSpot</button>';
-  } else if (!hs.connected) {
+  if (!hs.connected) {
     body = '<div class="hs-state off"><strong>Not connected</strong>'
-      + '<div class="co-sub">Press connect, sign in to HubSpot and say yes. '
-      + 'HubSpot asks you to pick the account, so nothing here can reach a '
-      + 'portal you did not choose.</div></div>'
-      + '<button class="btn primary" data-act="hubspot-connect">Connect HubSpot</button>';
+      + '<div class="co-sub">Make a private app inside your own HubSpot and '
+      + 'paste its token here. It takes a minute and nobody outside your '
+      + 'account ever sees the token, us included.</div></div>'
+      + '<ol class="hs-steps">'
+      + '<li>In HubSpot, open <strong>Settings</strong>, then '
+      + '<strong>Integrations</strong>, then <strong>Private apps</strong>.</li>'
+      + '<li>Press <strong>Create a private app</strong> and give it a name, '
+      + 'for example Sabertask Sales.</li>'
+      + '<li>On the <strong>Scopes</strong> tab, tick these:'
+      + '<div class="hs-scopes">' + (hs.scopes || []).map(esc).join('<br>')
+      + '</div></li>'
+      + '<li>Create the app and press <strong>Show token</strong>, then copy '
+      + 'it.</li>'
+      + '<li>Paste it below. It starts with <code>pat-</code>.</li>'
+      + '</ol>'
+      + '<div class="set-add">'
+      + '<input type="password" id="hs-token" class="set-inp" '
+      + 'style="flex:1;min-width:280px" autocomplete="off" '
+      + 'spellcheck="false" placeholder="pat-eu1-...">'
+      + '<button class="btn primary" data-act="hubspot-connect">Connect '
+      + 'HubSpot</button>'
+      + '</div>'
+      + '<div class="co-sub" style="margin-top:8px">The token is checked with '
+      + 'HubSpot before it is stored, so a bad paste says so straight away '
+      + 'instead of quietly failing later.</div>';
   } else {
     body = '<div class="hs-state on"><strong>Connected'
       + (hs.account ? ' to ' + esc(hs.account) : '') + '</strong>'
@@ -571,6 +588,7 @@ function hubspotPanel() {
       + (hs.portal_id ? 'Portal ' + esc(hs.portal_id) + ' &middot; ' : '')
       + (hs.connected_at ? 'since ' + esc(String(hs.connected_at).slice(0, 10)) : '')
       + (hs.connected_by ? ' &middot; by ' + esc(hs.connected_by) : '')
+      + (hs.token_hint ? ' &middot; token ' + esc(hs.token_hint) : '')
       + '</div>'
       + (hs.last_error
           ? '<div class="hs-warn">Last attempt failed: ' + esc(hs.last_error) + '</div>'
@@ -592,9 +610,10 @@ function hubspotPanel() {
   return '<div class="panel" style="margin-bottom:14px">'
     + '<h3 style="margin:0 0 4px">HubSpot</h3>'
     + '<div class="co-sub" style="margin-bottom:14px">Your own HubSpot, '
-    + 'connected by you. Sabertask never signs in to your account: HubSpot '
-    + 'asks your permission and you can withdraw it there at any time, under '
-    + 'Connected Apps.</div>'
+    + 'connected by you with a token you make yourself. Sabertask never signs '
+    + 'in to your account and never holds a key to it: you can delete the '
+    + 'private app in HubSpot at any time and this stops working the moment '
+    + 'you do.</div>'
     + body + '</div>';
 }
 
@@ -1699,11 +1718,18 @@ document.addEventListener('click', function (event) {
   }
 
   if (act === 'hubspot-connect') {
-    // A full page move, not a popup: HubSpot's consent screen is where the
-    // customer signs in, and a blocked popup would read as a broken button.
-    api('/api/hubspot/connect', { method: 'POST' })
-      .then(function (data) { window.location.href = data.url; })
-      .catch(function (error) { toast(error.message); });
+    var field = document.getElementById('hs-token');
+    var token = field ? field.value.trim() : '';
+    if (!token) { toast('Paste the token from your private app first'); return; }
+    toast('Checking the token with HubSpot');
+    api('/api/hubspot/connect', { method: 'POST', body: { token: token } })
+      .then(function (data) {
+        // Out of the field the moment it is stored, so it is not left sitting
+        // in a form on a screen somebody walks away from.
+        if (field) field.value = '';
+        toast('Connected to ' + (data.account || ('portal ' + data.portal_id)));
+        load();
+      }).catch(function (error) { toast(error.message); });
   }
 
   if (act === 'hubspot-sync') {

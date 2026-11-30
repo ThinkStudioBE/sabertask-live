@@ -483,21 +483,22 @@ MAIL_STAGES = ["lead", "contacted", "nurture"]
 LEAD_CAP_PER_COUNTRY = 250
 
 # ---------------------------------------------------------------- HubSpot ---
-# The customer connects their own HubSpot from the Settings screen. That needs
-# an app on our side, once: a HubSpot developer account, an app in it, and its
-# two keys here. They are deliberately env vars and deliberately not in the
-# repository, because the secret is what lets this app ask for access to
-# somebody's CRM.
+# The customer connects their own HubSpot from the Settings screen, with a
+# private app token they create inside their own portal. Nothing is configured
+# here and nothing is configured in the deployment: that is the point. An OAuth
+# app of ours would need a client id and a secret that somebody has to create
+# and paste into Render, and whoever does that has seen the keys to every
+# customer's CRM. A private app token is made in one screen inside HubSpot and
+# goes straight from the person who owns the data into the field on the
+# Settings screen, where it is stored and never shown again.
 #
-# The redirect URL registered on that app must be exactly
-# <PUBLIC_URL>/api/hubspot/callback, or HubSpot refuses the round trip with a
-# mismatch that says nothing useful.
-HUBSPOT_CLIENT_ID = os.getenv("HUBSPOT_CLIENT_ID", "")
-HUBSPOT_CLIENT_SECRET = os.getenv("HUBSPOT_CLIENT_SECRET", "")
+# What the token may do is decided by the scopes the customer ticks when they
+# create the app. The list is in app/hubspot.py, and the Settings screen prints
+# it so they can tick the same boxes.
 
-# Where this installation answers, as the outside world reaches it. Only the
-# OAuth round trip needs it, and only because the address has to match what is
-# registered on the app to the character.
+# Where this installation answers, as the outside world reaches it. Used to
+# write a link back to a record here into the customer's CRM, so a HubSpot user
+# can click through from the deal to the prospect it came from.
 PUBLIC_URL = os.getenv("PUBLIC_URL", "https://sabertask-live.think-studio.com")
 
 QUOTE_PREFIX = "ST"
