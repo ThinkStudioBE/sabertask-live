@@ -273,16 +273,16 @@ TEAM_PHRASES = (
 )
 QUALIFIER = (r"(?:ca\.?|circa|omkring|over|ruim|meer dan|more than|mer [äa]n|"
              r"mere end|rundt|runt|omtrent|nesten|n[æa]sten|about|zo'n|~)?")
-# The number has to stand on its own. A digit, a comma or a point right in
-# front of it means it is the tail of a bigger figure, 21,581 or 1.200, and
-# the tail of a figure is not a figure.
+# The number has to stand on its own. A digit, a comma, a point or a digit
+# and a space right in front of it means it is the tail of a bigger figure,
+# 21,581 or 1.200 or the Swedish 1 650, and the tail of a figure is not one.
 STAFF_BEFORE = re.compile(
-    r"(?<![\d.,])" + QUALIFIER + r"\s*(\d{1,4})\s*\+?\s+(?:dygtige |faste |"
+    r"(?<![\d.,])(?<!\d[ \u00a0\u202f])" + QUALIFIER + r"\s*(\d{1,4})\s*\+?\s+(?:dygtige |faste |"
     r"vaste |skilled |dedicated |full-time |fuldtids)?(?:" +
     "|".join(re.escape(w) for w in STAFF_WORDS) + r")\b", re.IGNORECASE)
 TEAM_AFTER = re.compile(
     r"\b(?:" + "|".join(TEAM_PHRASES) + r")\s+" + QUALIFIER +
-    r"\s*(\d{1,4})(?![\d.,]\d)\b", re.IGNORECASE)
+    r"\s*(\d{1,4})(?![\d.,]\d)(?![ \u00a0\u202f]\d{3}\b)\b", re.IGNORECASE)
 
 
 # Words that turn a figure into somebody else's: a ceiling, a size class, or
