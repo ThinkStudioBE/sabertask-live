@@ -128,6 +128,9 @@ FREE_MAIL = ("gmail.", "googlemail.", "hotmail.", "outlook.", "live.", "msn.",
              "hetnet.nl", "online.no", "getmail.no", "broadpark.no",
              "telia.", "comhem.se", "bredband", "mail.dk", "stofanet.dk",
              "elisanet.fi", "kolumbus.fi", "luukku.com", "pp.inet.fi",
+             "kymp.net", "kotikone.fi", "netti.fi", "suomi24.fi", "saunalahti.fi",
+             "welho.com", "dnainternet.net", "anvianet.fi", "surffi.fi",
+             "phnet.fi", "japo.fi", "wippies.fi", "nic.fi", "jippii.fi",
              "rogers.com", "shaw.ca", "telus.net", "bell.net", "sympatico.ca",
              "videotron.ca", "comcast.net", "verizon.net", "att.net",
              "sbcglobal.net", "bellsouth.net", "cox.net", "charter.net")
@@ -392,7 +395,12 @@ def check(lead: dict, answer: dict, crowd: Counter) -> dict:
         local, _, domain = named.partition("@")
         theirs = belongs(named, site, lead["name"], lead["city"])
         desk = is_general(local, lead["name"], lead["city"])
-        if not desk:
+        # A one-person firm has no info@: the owner's address is the company's
+        # address, and it is the one the company prints on its own contact
+        # page. That is taken, the way the site reader takes it. The same
+        # address found only in a directory is not.
+        own_page = _host(source) == _host(site)
+        if not desk and not own_page:
             out["why"].append("named address is a person's, not taken")
         elif not theirs:
             out["why"].append("named address is not on their domain")
