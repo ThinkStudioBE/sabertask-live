@@ -93,11 +93,33 @@ DESK_STARTS = contact_finder.DESK_LOCAL + (
     "welkom", "desk", "front", "bestuur", "stadhuis", "raadhus", "radhus")
 NOT_AN_ADDRESS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "css", "js")
 # Addresses a site builder leaves in its template, and the builders' own.
-NOT_A_MAILBOX = ("sentry.", "wixpress.", "example.", "domain.", "email.com",
-                 "yourdomain", "godaddy.", "wix.com", "squarespace.",
-                 "mysite.", "yoursite.", "website.com", "company.com",
-                 "sitename.", "test.com", "mail.com", "yourcompany.",
-                 "wordpress.", "shopify.", "webnode.", "jimdo.", "one.com")
+# Whole domains and domain endings, never loose fragments: "mail.com" as a
+# fragment also sits inside gmail.com and hotmail.com, and for a morning this
+# list threw away every small firm that has its mail there.
+PLACEHOLDER_DOMAINS = {
+    "example.com", "example.org", "example.net", "domain.com", "email.com",
+    "mail.com", "mysite.com", "yoursite.com", "website.com", "company.com",
+    "sitename.com", "test.com", "yourdomain.com", "yourcompany.com",
+    "mydomain.com", "voorbeeld.nl", "jouwdomein.nl",
+}
+VENDOR_ENDINGS = (
+    "sentry.io", "wixpress.com", "wix.com", "godaddy.com", "squarespace.com",
+    "wordpress.com", "wordpress.org", "shopify.com", "webnode.com", "jimdo.com",
+    "one.com", "jouwweb.nl", "consent.studio", "cookiebot.com",
+)
+
+
+def is_placeholder(domain: str) -> bool:
+    """A domain no company has its mail on: a template's or a tool's."""
+    domain = (domain or "").lower().strip(".")
+    if domain in PLACEHOLDER_DOMAINS:
+        return True
+    if any(domain == end or domain.endswith("." + end) for end in VENDOR_ENDINGS):
+        return True
+    # "contacts-web@5.0.65" is a package and its version, not an address.
+    return not re.search(r"[a-z]", domain.rsplit(".", 1)[-1])
+
+
 # Where a small company has its mail when it does not run its own.
 FREE_MAIL = ("gmail.", "googlemail.", "hotmail.", "outlook.", "live.", "msn.",
              "yahoo.", "icloud.", "me.com", "aol.", "proton", "gmx.",
@@ -214,8 +236,7 @@ def desk_addresses(html: str) -> List[str]:
         local, _, domain = address.partition("@")
         ending = domain.rsplit(".", 1)[-1]
         if (not ending.isalpha() or ending in NOT_AN_ADDRESS
-                or not 2 <= len(ending) <= 10
-                or any(word in domain for word in NOT_A_MAILBOX)):
+                or not 2 <= len(ending) <= 10 or is_placeholder(domain)):
             continue
         if any(local.startswith(word) for word in DESK_STARTS) and address not in found:
             found.append(address)
@@ -252,7 +273,7 @@ def belongs(address: str, site: str, name: str, city: Optional[str]) -> bool:
     which is where a three-man firm has its mail.
     """
     domain = address.partition("@")[2].lower()
-    if not domain or any(word in domain for word in NOT_A_MAILBOX):
+    if not domain or is_placeholder(domain):
         return False
     host = _host(site)
     if host and (domain == host or domain.endswith("." + host)
@@ -260,7 +281,11 @@ def belongs(address: str, site: str, name: str, city: Optional[str]) -> bool:
         return True
     if any(domain.startswith(word) or ("." + word) in domain for word in FREE_MAIL):
         return True
-    return bool(_host_match(name, city, domain))
+    if _host_match(name, city, domain):
+        return True
+    stem = _stem(domain)
+    return any(len(word) >= 5 and word in stem
+               for word in name_tokens(name, city)["own"])
 
 
 def registration_on(page: str, osm_id: str) -> bool:

@@ -184,7 +184,7 @@ def compose(user: User, inviter: Optional[User], url: str) -> Tuple[str, str, st
     desks = _desks(user)
     first = user.name.split()[0] if user.name.split() else "there"
 
-    subject = "Your Sabertask Sales account"
+    subject = "Welcome to " + config.APP_NAME + "!"
 
     text = "\n".join([
         "Hi " + first + ",",

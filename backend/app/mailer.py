@@ -25,7 +25,17 @@ def configured() -> bool:
 
 
 def sender() -> str:
-    return config.MAIL_FROM
+    """Who the mail says it is from, always with a name in front.
+
+    A bare address is a valid sender, and an inbox then shows the part before
+    the @ as the name: an invitation from hello@ arrives as a mail from
+    "hello". So when MAIL_FROM is only an address, the app's name goes in
+    front of it.
+    """
+    value = (config.MAIL_FROM or "").strip()
+    if value and "<" not in value:
+        return config.APP_NAME + " <" + value + ">"
+    return value
 
 
 def _reason(response: httpx.Response) -> str:

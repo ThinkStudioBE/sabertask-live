@@ -608,6 +608,17 @@ function viewCompanies() {
    the person chooses their own through the link in the invitation, so the
    three states on a row are: signed in, invited and waiting, or never invited,
    which is what the desks this app ships with look like. */
+/* "1 Dec", or "today" on the day itself: when an invitation went out. The
+   server keeps the moment in UTC and writes it without saying so. */
+function inviteDay(stamp) {
+  var when = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(stamp) ? stamp : stamp + 'Z');
+  if (isNaN(when.getTime())) return '';
+  if (when.toDateString() === new Date().toDateString()) return 'today';
+  var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep',
+                'Oct', 'Nov', 'Dec'];
+  return when.getDate() + ' ' + months[when.getMonth()];
+}
+
 function isAdmin() {
   return !!(state.meta && state.meta.me && state.meta.me.is_admin);
 }
@@ -689,9 +700,20 @@ function teamPanel() {
     if (canEdit) {
       html += '<div class="team-acts">'
         + (row.can_invite
-            ? '<button class="btn sm" data-act="user-invite" data-id="' + row.id + '">'
-              + (row.state === 'in' ? 'Reset password' : 'Send invitation')
-              + '</button> '
+            // Three different moments, three different things to offer. A
+            // button that still said "Send invitation" after it was sent left
+            // whoever pressed it wondering whether anything had happened.
+            ? (row.state === 'invited'
+                ? '<span class="stage-tag won" style="align-self:center" title="'
+                  + 'The invitation went to ' + esc(row.email) + '">Invitation sent'
+                  + (row.invited_at ? ' ' + esc(inviteDay(row.invited_at)) : '')
+                  + '</span> '
+                  + '<button class="btn sm" data-act="user-invite" data-id="' + row.id
+                  + '" data-again="1">Send again</button> '
+                : '<button class="btn sm' + (row.state === 'in' ? '' : ' primary')
+                  + '" data-act="user-invite" data-id="' + row.id + '">'
+                  + (row.state === 'in' ? 'Reset password' : 'Send invitation')
+                  + '</button> ')
             : '<span class="co-sub" style="margin:0;align-self:center">'
               + 'not a company address</span> ')
         + '<button class="btn sm" data-act="user-active" data-id="' + row.id
@@ -2367,11 +2389,19 @@ document.addEventListener('click', function (event) {
   }
 
   if (act === 'user-invite') {
+    var inviteLabel = target.textContent;
+    target.disabled = true;
+    target.textContent = 'Sending';
     api('/api/users/' + target.dataset.id + '/invite', { method: 'POST' })
       .then(function (out) {
-        toast('Invitation sent to ' + out.user.email);
+        toast((target.dataset.again ? 'Sent again to ' : 'Invitation sent to ')
+          + out.user.email);
         return load();
-      }).catch(function (error) { toast(error.message); });
+      }).catch(function (error) {
+        toast(error.message);
+        target.disabled = false;
+        target.textContent = inviteLabel;
+      });
   }
 
   if (act === 'user-active') {
