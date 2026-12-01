@@ -987,13 +987,17 @@ function viewLeads() {
     // nobody clicks it wondering what "all" covers.
     + (state.leadStatus === 'new' && data.rows.length
         ? '<button class="btn primary sm" data-act="lead-add-all">Add all '
-          + data.rows.length + '</button>'
+          + data.matching + '</button>'
         : '')
     + '</div>';
 
   if (data.rows.length) {
-    html += '<div class="co-sub" style="margin:0 0 10px">' + data.rows.length
-      + ' on this list'
+    var meer = data.matching > data.rows.length;
+    html += '<div class="co-sub" style="margin:0 0 10px">'
+      + (meer
+          ? 'Showing the best ' + data.rows.length + ' of ' + data.matching
+            + ' matches, highest fit first. Narrow with the filters to see the rest.'
+          : data.rows.length + ' on this list')
       + (data.sized
           ? ' &middot; ' + data.sized
             + (data.sized === 1 ? ' carries' : ' carry') + ' a headcount'
@@ -2126,9 +2130,21 @@ document.addEventListener('click', function (event) {
   }
 
   if (act === 'lead-add-all') {
+    // Every filter on screen goes with it, or the button adds something other
+    // than what it says. And it asks first: on an unfiltered list this is
+    // thousands of companies in the pipeline at once.
+    var hoeveel = (state.data.leads && state.data.leads.matching) || 0;
+    if (hoeveel > 50 && !window.confirm('Add all ' + hoeveel + ' of these to the '
+        + 'pipeline? They each become a company and a deal, routed to whoever '
+        + 'covers their country.')) return;
+    toast('Adding ' + hoeveel);
     api('/api/leads/add-all', {
       method: 'POST',
-      body: { segment: state.segments.join(','), search_id: state.leadSearchId }
+      body: {
+        segment: state.segments.join(','), search_id: state.leadSearchId,
+        country: state.leadCountry, size: state.leadSize,
+        contact: state.leadContact, q: state.leadQ
+      }
     }).then(function (result) {
       var desks = Object.keys(result.owners).map(function (name) {
         return result.owners[name] + ' to ' + name;

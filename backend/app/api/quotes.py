@@ -153,7 +153,9 @@ def quote_page(number: str, session: Session = Depends(get_session)):
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  :root { --ink:#161c26; --brand:#4a5cb8; --muted:#7b818c; --line:#e2e8f0; --tint:#f0f2f9; }
+  /* The same palette as the app, measured off sabertask.com: their blue on the
+     button and the rule under the header, their ink for the text. */
+  :root { --ink:#0a0f18; --brand:#4462f8; --muted:#64748b; --line:#d5dae2; --tint:#eef1ff; }
   * { box-sizing:border-box; }
   body { margin:0; background:#f1f5f9; font-family:Inter,system-ui,sans-serif; color:var(--ink); }
   .bar { position:sticky; top:0; display:flex; gap:12px; justify-content:center;
@@ -165,8 +167,10 @@ def quote_page(number: str, session: Session = Depends(get_session)):
           box-shadow:0 18px 50px rgba(10,15,24,.14); }
   header { display:flex; justify-content:space-between; align-items:flex-start;
            border-bottom:3px solid var(--brand); padding-bottom:16px; }
-  .logo { font:800 30px 'Plus Jakarta Sans',sans-serif; letter-spacing:-.6px; }
-  .logo span { color:var(--brand); }
+  /* Their own logo, the same file the app and the invitation mail use. This is
+     the one page that leaves the building as a PDF, so a wordmark typed out in
+     a font that happens to be close is the last place it belongs. */
+  .logo { display:block; height:34px; width:auto; }
   .meta { text-align:right; font-size:12px; color:var(--muted); line-height:1.7; }
   .meta .num { font:800 17px 'Plus Jakarta Sans',sans-serif; color:var(--ink); letter-spacing:.4px; }
   h1 { font:800 22px 'Plus Jakarta Sans',sans-serif; margin:28px 0 4px; }
@@ -206,7 +210,7 @@ def quote_page(number: str, session: Session = Depends(get_session)):
 <div class="page">
   <header>
     <div>
-      <div class="logo">Saber<span>task</span></div>
+      <img class="logo" src="/assets/sabertask-logo.png" alt="Sabertask">
       <div class="meta" style="text-align:left;margin-top:6px">""" + _esc(config.TAGLINE) + """</div>
     </div>
     <div class="meta">

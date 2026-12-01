@@ -213,6 +213,29 @@ def _reachable(lead: Lead, want: str) -> bool:
     return True
 
 
+def _matches(lead: Lead, segments, countries, size, contact, needle) -> bool:
+    """The filters the screen is showing, in one place.
+
+    The list and Add all have to agree on this to the letter. They did not: Add
+    all honoured the industry and the search but not the country, the size or
+    the text, so filtering to Denmark and pressing it would have added every
+    lead in the database.
+    """
+    if segments and lead.segment not in segments:
+        return False
+    if countries and (lead.country or "").upper() not in countries:
+        return False
+    if size and not _in_band(lead, size):
+        return False
+    if contact and not _reachable(lead, contact):
+        return False
+    if needle and needle not in " ".join(filter(None, [
+            lead.name, lead.city or "", lead.street or "",
+            lead.website or ""])).lower():
+        return False
+    return True
+
+
 @router.get("/leads")
 def list_leads(status: str = "new", segment: str = "", search_id: Optional[int] = None,
                country: str = "", size: str = "", contact: str = "", q: str = "",
@@ -238,26 +261,24 @@ def list_leads(status: str = "new", segment: str = "", search_id: Optional[int] 
         code = (lead.country or "").upper()
         if code:
             offer[code] = offer.get(code, 0) + 1
-        if segments and lead.segment not in segments:
-            continue
-        if countries and code not in countries:
-            continue
-        if size and not _in_band(lead, size):
-            continue
-        if contact and not _reachable(lead, contact):
-            continue
-        if needle and needle not in " ".join(filter(None, [
-                lead.name, lead.city or "", lead.street or "",
-                lead.website or ""])).lower():
+        if not _matches(lead, segments, countries, size, contact, needle):
             continue
         rows.append(_row(lead))
     rows.sort(key=lambda row: -row["score"])
+    # Best fit first, then the browser gets a page of it. Everything below
+    # counts over the whole set: the tallies, the country list and Add all.
+    gevonden = len(rows)
+    rows = rows[:config.LEAD_PAGE]
 
     by_segment = {}
     for row in rows:
         by_segment[row["segment_short"]] = by_segment.get(row["segment_short"], 0) + 1
     return {
         "rows": rows, "counts": counts, "by_segment": by_segment,
+        # What the filters match, against what is on screen. Without both
+        # numbers "Add all 300" would be a lie on a list of seven thousand.
+        "matching": gevonden,
+        "page": config.LEAD_PAGE,
         "cap_per_country": config.LEAD_CAP_PER_COUNTRY,
         "countries": [{"key": code,
                        "label": settings_store.country_label(code, code),
@@ -372,6 +393,10 @@ def _push(session: Session, lead: Lead, user: User) -> Optional[User]:
 class AddAllIn(BaseModel):
     segment: str = ""
     search_id: Optional[int] = None
+    country: str = ""
+    size: str = ""
+    contact: str = ""
+    q: str = ""
 
 
 @router.post("/leads/add-all")
@@ -384,14 +409,17 @@ def add_all(payload: AddAllIn, session: Session = Depends(get_session),
     trusts twice.
     """
     segments = {s for s in payload.segment.split(",") if s}
+    countries = {c.strip().upper() for c in payload.country.split(",") if c.strip()}
+    needle = payload.q.strip().lower()
     leads = session.exec(select(Lead).where(Lead.status == "new")).all()
 
     owners = {}
     added = 0
     for lead in sorted(leads, key=lambda row: -row.score):
-        if segments and lead.segment not in segments:
-            continue
         if payload.search_id and lead.search_id != payload.search_id:
+            continue
+        if not _matches(lead, segments, countries, payload.size,
+                        payload.contact, needle):
             continue
         owner = _push(session, lead, user)
         if owner:

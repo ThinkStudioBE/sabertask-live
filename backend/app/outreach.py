@@ -68,9 +68,7 @@ def _greeting(contact_name: Optional[str]) -> str:
     # have; when in doubt the whole string is used, which always reads correctly.
     lowered = name.lower()
     # A placeholder is not a person and must never be greeted as one.
-    desks = ("contact", "team", "office", "info", "sales", "service", "support",
-             "admin", "mailbox", "desk", "enquiries", "inquiries", "reception")
-    if any(word in lowered for word in desks):
+    if any(word in lowered for word in config.DESK_WORDS):
         return "there"
     first = name.split()[0]
     if first.lower() in ("manager", "director", "head", "ict-projectleider", "ict"):

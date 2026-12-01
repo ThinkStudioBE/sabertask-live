@@ -349,9 +349,16 @@ def export_contacts(scope: str = "all", segment: str = "",
         if scope == "prospects" and is_client:
             continue
 
+        # A contact found on the map is a desk, not a person: "Main contact",
+        # "Service desk", "Info". Splitting that into a first and a last name
+        # puts "Hi Main" at the top of a mail merge, so a desk exports with
+        # both name columns empty and the company carrying the row.
         parts = contact.name.split()
-        first = parts[0] if parts else ""
-        last = " ".join(parts[1:]) if len(parts) > 1 else ""
+        lowered = contact.name.lower()
+        is_desk = (len(parts) < 2
+                   or any(word in lowered for word in config.DESK_WORDS))
+        first = "" if is_desk else parts[0]
+        last = "" if is_desk else " ".join(parts[1:])
         stage = stage_by_company.get(company.id, "")
         owner = users.get(company.owner_id)
         tags = ", ".join(filter(None, [

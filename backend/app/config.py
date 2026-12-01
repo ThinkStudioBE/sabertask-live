@@ -511,6 +511,16 @@ LEAD_CAP_PER_COUNTRY = 250
 # can click through from the deal to the prospect it came from.
 PUBLIC_URL = os.getenv("PUBLIC_URL", "https://sabertask-live.think-studio.com")
 
+# Words that mark a contact as a desk rather than a person. A lead found on the
+# open map carries a mailbox, not a name, and anything written to that mailbox
+# has to avoid greeting it as somebody: "Hi Main" is how a mail merge announces
+# that nobody read it. Shared with the mail drafter, which opens with a plain
+# "Hello" for exactly these.
+DESK_WORDS = (
+    "contact", "team", "office", "info", "sales", "service", "support",
+    "admin", "mailbox", "desk", "enquiries", "inquiries", "reception",
+)
+
 # --------------------------------------------------------- filtering leads ---
 # How many people a company has out on the job. The bands are the question a
 # rep actually asks, which is not a number but a shape: a two-man round, a
@@ -523,6 +533,13 @@ PUBLIC_URL = os.getenv("PUBLIC_URL", "https://sabertask-live.think-studio.com")
 # and there it is `antallAnsatte`, everybody on the payroll rather than
 # everybody in the field. That is why "Not known" is a band of its own instead
 # of being quietly folded into the smallest one.
+# How many leads the review list hands the browser at once. The list is sorted
+# by fit, so this is the best N rather than an arbitrary page, and the counts,
+# the filters and Add all all still work over every lead. Measured on the real
+# data: 7555 rows took 2.2 seconds to build and would have put 7555 table rows
+# into the DOM, which is a phone that stops responding.
+LEAD_PAGE = 300
+
 LEAD_SIZE_BANDS = [
     {"key": "tiny", "label": "Under 10", "min": 1, "max": 9},
     {"key": "small", "label": "10 to 24", "min": 10, "max": 24},
