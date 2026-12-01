@@ -830,12 +830,12 @@ CONTACT_WORKERS = 8
 
 
 def fill_contacts(leads: List[dict]) -> int:
-    """Who to write to, for the best leads that publish a website.
+    """A mailbox and a headcount for the best leads that publish a website.
 
-    Measured before this was wired in: of twelve companies off this very list,
-    none published a person, only the mailbox. So this is not expected to fill
-    much; it is cheap enough to try anyway because it runs in parallel on the
-    twenty-five best and never on a lead without a site.
+    Measured on 1160 real sites off this list: about three in ten give up a
+    mail address the lead did not have, about one in forty a headcount that
+    survives the strict reader. Cheap enough to try on the twenty-five best,
+    in parallel, and never on a lead without a site.
     """
     from . import contact_finder
 
@@ -852,13 +852,20 @@ def fill_contacts(leads: List[dict]) -> int:
     filled = 0
     with futures.ThreadPoolExecutor(max_workers=CONTACT_WORKERS) as pool:
         for lead, found in zip(todo, pool.map(look, todo)):
+            # The address, never the name. Reading a person's name off an
+            # arbitrary page was tried for one night on the real list and half
+            # of what came back was "Presse Er" and "Parking Inquiries": a
+            # department heading standing next to its mailbox. An address the
+            # company published is a fact; a name guessed from the words around
+            # it is not, and it would have opened a cold mail. Names are only
+            # looked for behind the button on a deal, where somebody reads the
+            # result before anything is sent.
             people = found.get("people") or []
-            if people:
-                best = people[0]
-                lead["contact_name"] = best["name"]
-                lead["contact_role"] = best["role"]
-                lead["contact_email"] = best["email"]
-                lead["contact_source"] = best["source"]
+            boxes = found.get("mailboxes") or []
+            address = (boxes[0] if boxes else (people[0]["email"] if people else None))
+            if address and not lead.get("email"):
+                lead["email"] = address
+                lead["score"] = _score(lead)
                 filled += 1
             # How many people they say they are. Only when nothing else gave a
             # number: a register's figure beats a sentence on a website.

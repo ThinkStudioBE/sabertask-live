@@ -200,70 +200,114 @@ def _people_on(html: str, url: str, desks=None) -> List[dict]:
     return out
 
 
-def _certain(person: dict) -> bool:
-    """Is this a person, or two capitalised words next to an address?
+# Words that turn up capitalised next to a mailbox and are not anybody's name.
+# Every one of these came off a real page during the first night this ran.
+NOT_NAME_WORDS = (
+    "telefon", "telefoon", "phone", "email", "e-mail", "mail", "name", "navn",
+    "naam", "message", "besked", "bericht", "presse", "press", "pers",
+    "kommunikation", "communicatie", "communication", "administration",
+    "administratie", "bogholderi", "boekhouding", "regnskab", "parking",
+    "inquiries", "enquiries", "afdeling", "afdelingen", "department",
+    "kommune", "kommunen", "gemeente", "borger", "burger", "wijkhub",
+    "åbningstid", "abningstid", "openingstijden", "adresse", "adres",
+    "assistant", "assistante", "assistent", "ansprechpartner", "projektleder",
+    "projectleider", "skovrider", "har", "er", "og", "en", "ønsker",
+)
 
-    Two signals, either is enough: the page put a job title we recognise
-    between the name and the address, or the address is built out of the name.
-    Without one of them it is a guess, and a guessed name ends up in the
-    greeting of a cold mail, which is the one place a guess cannot go.
+
+def _fold(text: str) -> str:
+    """Søren writes his address soren@, and Kjær writes kjaer@ or kjar@. The
+    comparison has to see through that or it rejects exactly the people this
+    floor sells to."""
+    text = text.lower()
+    for van, naar in (("æ", "ae"), ("ø", "o"), ("å", "a"), ("ä", "a"),
+                      ("ö", "o"), ("ü", "u"), ("é", "e"), ("è", "e"),
+                      ("á", "a"), ("ç", "c")):
+        text = text.replace(van, naar)
+    return text
+
+
+def _certain(person: dict) -> bool:
+    """Is this a person, or capitalised words standing next to an address?
+
+    Both signals, not either. The page has to put a job title we recognise
+    between the name and the address, AND the address has to be built out of
+    the name or its initials. One night on the real list showed what each lets
+    through alone: the address rule accepts "Presse Er" for presse@, because a
+    department's mailbox matches its own heading perfectly; the title rule
+    accepts whatever heading sits above a contact form.
+
+    Together they are strict enough to be worth showing a rep, and still not
+    strict enough to mail on unseen. The result is a suggestion.
     """
-    if person["role"]:
-        return True
-    local = person["email"].split("@")[0].lower()
-    parts = [p.lower() for p in person["name"].split()]
+    if not person["role"]:
+        return False
+    if any(p.lower() in NOT_NAME_WORDS for p in person["name"].split()):
+        return False
+    parts = [_fold(p) for p in person["name"].split()]
+    local = _fold(person["email"].split("@")[0])
     if any(len(p) > 2 and p in local for p in parts):
         return True
-    # Initials: jph for Jens Peter Hansen.
     initials = "".join(p[0] for p in parts)
     return len(initials) > 1 and local.startswith(initials)
 
 
 # How a company writes down how many people it has, in the languages this floor
 # sells into. "Vi er 45 medarbejdere", "ruim 30 medewerkers", "over 100
-# anställda". The number can sit on either side of the word.
+# anställda".
+#
+# Only words that mean staff and nothing else. "People" and "mensen" were on
+# this list for one night and put two wrong numbers on live deals: "766 Peoples
+# Rd" is an address and "a community of 21,581 people" is a town. A word that
+# also describes customers, inhabitants and streets cannot carry a headcount.
 STAFF_WORDS = (
-    "medarbejdere", "medarbejder", "ansatte", "ansattes", "anstallda",
-    "anställda", "medewerkers", "medewerker", "werknemers", "collega's",
-    "collegas", "employees", "staff members", "people", "mensen",
-    "tyontekijaa", "työntekijää", "henkilostoa", "henkilöstöä",
+    "medarbejdere", "medarbejder", "ansatte", "anstallda", "anställda",
+    "medewerkers", "werknemers", "employees", "staff members", "team members",
+    "tyontekijaa", "työntekijää",
 )
+# "A team of 12", "et team på 15", "een team van 30": the other way a company
+# says it, with the number after the word.
+TEAM_PHRASES = (
+    r"team of", r"team van", r"team p[åa]", r"team med", r"crew of",
+    r"staff of", r"workforce of",
+)
+QUALIFIER = (r"(?:ca\.?|circa|omkring|over|ruim|meer dan|more than|mer [äa]n|"
+             r"mere end|rundt|runt|omtrent|nesten|n[æa]sten|about|zo'n|~)?")
+# The number has to stand on its own. A digit, a comma or a point right in
+# front of it means it is the tail of a bigger figure, 21,581 or 1.200, and
+# the tail of a figure is not a figure.
 STAFF_BEFORE = re.compile(
-    r"(?:ca\.?|circa|omkring|over|ruim|meer dan|more than|rundt|runt|omtrent|"
-    r"nesten|næsten|about|zo'n|~)?\s*(\d{1,4})\s*(?:\+)?\s*$")
-STAFF_AFTER = re.compile(r"^\s*(?:er|zijn|are|is|:)?\s*(\d{1,4})")
+    r"(?<![\d.,])" + QUALIFIER + r"\s*(\d{1,4})\s*\+?\s+(?:dygtige |faste |"
+    r"vaste |skilled |dedicated |full-time |fuldtids)?(?:" +
+    "|".join(re.escape(w) for w in STAFF_WORDS) + r")\b", re.IGNORECASE)
+TEAM_AFTER = re.compile(
+    r"\b(?:" + "|".join(TEAM_PHRASES) + r")\s+" + QUALIFIER +
+    r"\s*(\d{1,4})(?![\d.,]\d)\b", re.IGNORECASE)
 
 
 def _headcount(plain: str) -> Optional[int]:
-    """How many people this page says they are, or None.
+    """How many people this page says the company employs, or None.
 
-    Only a number written next to one of the words a company uses for its own
-    staff. Anything else on a page is a phone number, a founding year or a
-    square metre count, and a seat count built on one of those is worse than no
-    seat count at all.
+    Two shapes only: a free-standing number directly in front of a word that
+    means staff, or directly after "a team of". Anything looser reads street
+    numbers, populations and founding years, and a seat count built on one of
+    those is worse than no seat count at all, because it looks like knowledge.
     """
-    lowered = plain.lower()
-    best = None
-    for word in STAFF_WORDS:
-        start = 0
-        while True:
-            at = lowered.find(word, start)
-            if at < 0:
-                break
-            start = at + len(word)
-            before = STAFF_BEFORE.search(plain[max(0, at - 28):at])
-            after = STAFF_AFTER.match(plain[start:start + 14])
-            for found in (before, after):
-                if not found:
-                    continue
-                number = int(found.group(1))
-                # A crew of two is a company; four thousand is a group, and
-                # both happen. Nineteen hundred is a founding year.
-                if not (2 <= number <= 4000) or 1900 <= number <= 2100:
-                    continue
-                if best is None or number > best:
-                    best = number
-    return best
+    found = []
+    for pattern in (STAFF_BEFORE, TEAM_AFTER):
+        for match in pattern.finditer(plain):
+            number = int(match.group(1))
+            # A crew of two is a company; four thousand is a group, and both
+            # happen. Nineteen hundred is a founding year.
+            if not (2 <= number <= 4000) or 1900 <= number <= 2100:
+                continue
+            found.append(number)
+    if not found:
+        return None
+    # The same figure twice is a company repeating itself. Different figures
+    # on one site are a headline and a branch office, or a mistake of ours:
+    # either way the page does not say one thing, so we do not either.
+    return found[0] if len(set(found)) == 1 else None
 
 
 def _score(person: dict) -> int:

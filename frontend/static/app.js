@@ -1554,8 +1554,10 @@ function dealDrawer(payload) {
       + deal.company_id + '" style="margin-bottom:12px">'
       + 'Find the right person on their site</button>'
       + '<div class="co-sub" style="margin:-6px 0 14px">Reads their contact and '
-      + 'team pages for a name with a job title next to it, and records which '
-      + 'page it came from. Finds nothing if they publish nothing.</div>';
+      + 'team pages for a name with a job title next to it, and how many people '
+      + 'they say they are. What it finds is a suggestion: check the name '
+      + 'against the page before you write to them. Finds nothing if they '
+      + 'publish nothing.</div>';
     payload.contacts.forEach(function (contact) {
       html += '<div class="card" style="padding:13px;margin-bottom:9px">'
         + '<div style="font-weight:650">' + esc(contact.name)
@@ -2278,11 +2280,15 @@ document.addEventListener('click', function (event) {
     api('/api/companies/' + target.dataset.company + '/find-contact',
         { method: 'POST' })
       .then(function (out) {
-        toast(out.added.length
-          ? out.added.length + ' found: '
-            + out.added.map(function (c) { return c.name; }).join(', ')
-          : 'Nobody found' + (out.reason ? ': ' + out.reason : ''));
-        if (out.added.length) openDeal(state.drawer.data.deal.id);
+        var bits = [];
+        if (out.added.length) {
+          bits.push(out.added.length + ' suggested: '
+            + out.added.map(function (c) { return c.name; }).join(', '));
+        }
+        if (out.field_staff) bits.push(out.field_staff + ' people, seats recounted');
+        toast(bits.length ? bits.join(' \u00b7 ')
+          : 'Nothing found' + (out.reason ? ': ' + out.reason : ''));
+        if (bits.length) { openDeal(state.drawer.data.deal.id); load(); }
       }).catch(function (error) { toast(error.message); });
   }
 

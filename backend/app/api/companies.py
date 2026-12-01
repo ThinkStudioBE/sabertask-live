@@ -289,7 +289,12 @@ def find_contact(company_id: int, session: Session = Depends(get_session),
             # that page, on the day somebody pressed the button.
             role_title=(person["role"] or "Published on their website"),
             email=person["email"],
-            notes="Read off " + person["source"],
+            # A suggestion, and said so on the record. The reader is right
+            # most of the time behind this button and was badly wrong when it
+            # ran unattended, so nothing it finds is used until a rep has
+            # looked at it.
+            notes=("Suggested by reading " + person["source"]
+                   + ". Check the name before writing to them."),
             is_primary=False,
         )
         session.add(contact)
