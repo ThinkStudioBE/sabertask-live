@@ -56,12 +56,16 @@ def strip_signoff(body: str, session: Session) -> str:
             continue
         plain = re.sub(r"[|,·\-–]", " ", last.lower())
         parts = [p for p in plain.split() if p]
-        # A line made only of known names, functions and the brand.
+        # A line made only of known names, functions and the brand, or any
+        # short line that ends on the brand: "Benelux, Sabertask" stays a
+        # sign-off after somebody's function was renamed.
         joined = " ".join(parts)
         covered = joined
         for word in sorted(known, key=len, reverse=True):
             covered = covered.replace(word, " ")
-        if parts and not covered.strip():
+        brand_line = (len(parts) <= 6
+                      and re.search(r"(^|\s)sabertask$", joined) is not None)
+        if parts and (not covered.strip() or brand_line):
             lines.pop()
             removed += 1
             continue
