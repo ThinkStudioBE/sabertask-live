@@ -239,9 +239,18 @@ SEED_CITIES = {
 # Countries nobody can ask in one question. A single query for the whole of the
 # United States times out on every mirror there is, measured, while the same
 # query for Florida comes back in half a minute with more businesses than three
-# metro areas ever gave. So these two are asked a state at a time, biggest
-# economies first, until the cap or the budget runs out. Everywhere else the
-# country goes in one question, which is both faster and complete.
+# metro areas ever gave. So these are asked a region at a time, biggest
+# economies first, until the cap or the budget runs out.
+#
+# It is not only the big ones. A whole-country question for the Netherlands,
+# Denmark and Sweden timed out on all four mirrors for two and a half hours
+# straight on 30 November, twelve searches, nothing returned; the same mirrors
+# answered a small question in a second. The size of the question is what they
+# refuse, not the asking. So those three walk their provinces too.
+#
+# The names are the ones OSM carries in the `name` tag, read straight out of
+# Overpass rather than translated: it matches on that tag, so Fryslân and
+# Stockholms län have to be spelled the way the map spells them.
 REGIONS = {
     "US": ["California", "Texas", "Florida", "New York", "Pennsylvania",
            "Illinois", "Ohio", "Georgia", "North Carolina", "Michigan",
@@ -257,6 +266,24 @@ REGIONS = {
            "Saskatchewan", "Nova Scotia", "New Brunswick",
            "Newfoundland and Labrador", "Prince Edward Island",
            "Northwest Territories", "Yukon", "Nunavut"],
+    # The twelve Dutch provinces, Randstad first.
+    "NL": ["Zuid-Holland", "Noord-Holland", "Noord-Brabant", "Gelderland",
+           "Utrecht", "Overijssel", "Limburg", "Flevoland", "Groningen",
+           "Frysl\u00e2n", "Drenthe", "Zeeland"],
+    # Denmark's five regions.
+    "DK": ["Region Hovedstaden", "Region Midtjylland", "Region Syddanmark",
+           "Region Sj\u00e6lland", "Region Nordjylland"],
+    # Sweden's twenty-one counties.
+    "SE": ["Stockholms l\u00e4n", "V\u00e4stra G\u00f6talands l\u00e4n",
+           "Sk\u00e5ne l\u00e4n", "Uppsala l\u00e4n",
+           "\u00d6sterg\u00f6tlands l\u00e4n", "J\u00f6nk\u00f6pings l\u00e4n",
+           "Hallands l\u00e4n", "\u00d6rebro l\u00e4n",
+           "S\u00f6dermanlands l\u00e4n", "Dalarnas l\u00e4n",
+           "G\u00e4vleborgs l\u00e4n", "V\u00e4rmlands l\u00e4n",
+           "V\u00e4sterbottens l\u00e4n", "V\u00e4stmanlands l\u00e4n",
+           "Norrbottens l\u00e4n", "Kalmar l\u00e4n", "Kronobergs l\u00e4n",
+           "Blekinge l\u00e4n", "J\u00e4mtlands l\u00e4n",
+           "V\u00e4sternorrlands l\u00e4n", "Gotlands l\u00e4n"],
 }
 
 
@@ -323,12 +350,16 @@ def _keyword_criteria(brief: str) -> dict:
                  if row["key"].lower() in text.split()
                  or row["label"].lower() in text]
     cities = []
-    for code, names in SEED_CITIES.items():
-        for name in names:
-            if name.lower() in text:
-                cities.append(name)
-                if code not in countries:
-                    countries.append(code)
+    # Regions before cities: "Noord-Holland" holds no city name, and a brief
+    # that says "Stockholms län" means the county rather than the city inside
+    # it. Both resolve the same way in the query, by name inside the country.
+    for source in (REGIONS, SEED_CITIES):
+        for code, names in source.items():
+            for name in names:
+                if name.lower() in text and name not in cities:
+                    cities.append(name)
+                    if code not in countries:
+                        countries.append(code)
     return {
         "segments": segments or ["cleaning"],
         "countries": countries,
