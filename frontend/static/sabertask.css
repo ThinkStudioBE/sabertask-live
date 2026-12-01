@@ -210,6 +210,30 @@ a { color: var(--brand); }
 .kpi.accent .v { color: #fff; }
 .kpi.accent .sub { color: var(--brand-light); }
 
+/* The six industries beside the pipeline totals: three across, two down. It
+   takes a little under half the row, so the totals keep the width their
+   figures need, and the totals grow to its height. */
+.kpi-grid {
+  flex: 2.4 1 0; min-width: 420px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr; gap: 8px;
+}
+.kpi-mini {
+  background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--line);
+  border-radius: 10px; padding: 8px 12px; min-width: 0;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.kpi-mini .k {
+  font: 600 10.5px Inter, sans-serif; text-transform: uppercase; letter-spacing: .8px;
+  color: var(--dim); margin-bottom: 3px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kpi-mini .line { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.kpi-mini .v { font: 800 15px 'Plus Jakarta Sans', sans-serif; color: var(--ink); }
+.kpi-mini .sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.kpi-mini.none .v { color: var(--dim); }
+.kpi-mini.none .sub { color: var(--dim); }
+
 /* -------------------------------------------------------------- filterbar */
 
 .filterbar {
@@ -626,6 +650,9 @@ table.list tbody tr:hover td.act-col { background: var(--brand-50); }
 
 @media (max-width: 760px) {
   .kpis { flex-direction: column; }
+  /* Three across does not hold "Landscaping" on a phone, so two across and
+     three down: the same six, in the same order. */
+  .kpi-grid { flex: none; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kv { grid-template-columns: 1fr; gap: 2px 0; }
   .grid2, .grid3, .grid4 { grid-template-columns: 1fr; }
 

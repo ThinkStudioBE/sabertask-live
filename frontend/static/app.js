@@ -430,13 +430,20 @@ function viewPipeline() {
     + '<div class="kpi"><div class="k">Contract value</div><div class="v">' + moneyShort(totals.acv)
     + '</div><div class="sub">over the full terms</div></div>';
 
-  // Per-industry subtotals: the number each desk is measured on.
-  (data.by_segment || []).slice(0, 3).forEach(function (row) {
-    html += '<div class="kpi" style="border-left:4px solid ' + row.color + '">'
-      + '<div class="k">' + esc(row.short) + '</div><div class="v">' + moneyShort(row.mrr)
-      + '</div><div class="sub">' + row.count + ' deals</div></div>';
+  // Per-industry subtotals, all of them, three across and two down. An
+  // industry with nothing in the pipeline keeps its tile: an empty one is the
+  // answer to "where have we not started", and it is greyed, not hidden.
+  html += '<div class="kpi-grid">';
+  (data.by_segment || []).forEach(function (row) {
+    html += '<div class="kpi-mini' + (row.count ? '' : ' none') + '" style="border-left-color:'
+      + row.color + '" title="' + esc(row.label) + '">'
+      + '<div class="k">' + esc(row.short) + '</div>'
+      + '<div class="line"><span class="v">' + moneyShort(row.mrr) + '</span>'
+      + '<span class="sub">' + (row.count
+          ? row.count + (row.count === 1 ? ' deal' : ' deals') : 'no deals yet')
+      + '</span></div></div>';
   });
-  html += '</div>';
+  html += '</div></div>';
 
   html += '<div class="filterbar">' + segFilter() + countrySelect() + ownerSelect()
     + '<select data-filter="channel"><option value="">All sources</option>'

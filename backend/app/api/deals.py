@@ -174,11 +174,14 @@ def list_deals(
     }
     # The whole point of the industry split: these are the per-industry subtotals
     # each rep is measured on.
+    # Every industry, also the ones with nothing in the pipeline yet, and in
+    # the order they stand in everywhere else. A tile that only appears once
+    # there is a deal hides exactly what a sales lead wants to see: which
+    # industries nobody has started on. And a fixed order means a tile is in
+    # the same place tomorrow, whatever was sold today.
     by_segment = []
     for seg in config.SEGMENTS:
         picked = [r for r in rows if r["segment"] == seg["key"]]
-        if not picked:
-            continue
         by_segment.append({
             "segment": seg["key"],
             "label": seg["label"],
@@ -188,7 +191,6 @@ def list_deals(
             "mrr": sum(r["mrr"] for r in picked),
             "weighted": sum(r["weighted"] for r in picked),
         })
-    by_segment.sort(key=lambda r: -r["mrr"])
     return {"deals": rows, "totals": totals, "by_segment": by_segment}
 
 
