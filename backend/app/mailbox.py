@@ -27,9 +27,9 @@ from typing import Optional
 from urllib.parse import urlencode
 
 import httpx
-from sqlmodel import Session
+from sqlmodel import Session, select
 
-from . import config
+from . import config, settings_store
 from .models import Mailbox, User
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -55,8 +55,129 @@ class MailboxError(Exception):
         self.code = code
 
 
+# ------------------------------------------------- the customer's client ---
+# Connecting a mailbox goes through an OAuth client, and that client belongs
+# to the customer: made in their own Google Cloud, so the consent screen is
+# theirs and only their people can use it. An admin of theirs pastes its two
+# values on the Settings screen, the way they paste a HubSpot token. Nobody at
+# Think Studio handles them: the secret is stored encrypted, and no endpoint
+# and no screen ever gives either value back.
+#
+# The same two values may instead be set on the server (GOOGLE_CLIENT_ID and
+# GOOGLE_CLIENT_SECRET). Those win, and the Settings screen then says so.
+SETUP_KEY = "google_client"
+ID_ENDING = ".apps.googleusercontent.com"
+
+
+def _stored_client() -> dict:
+    value = settings_store.get(SETUP_KEY, {})
+    return value if isinstance(value, dict) else {}
+
+
+def client_id() -> str:
+    return config.GOOGLE_CLIENT_ID or str(_stored_client().get("client_id") or "")
+
+
+def client_secret() -> str:
+    if config.GOOGLE_CLIENT_SECRET:
+        return config.GOOGLE_CLIENT_SECRET
+    sealed = _stored_client().get("secret")
+    if not sealed:
+        return ""
+    try:
+        return _open(sealed)
+    except MailboxError:
+        # The session secret changed since it was stored. It has to be pasted
+        # again; until then this is the same as not being set up.
+        return ""
+
+
 def configured() -> bool:
-    return bool(config.GOOGLE_CLIENT_ID and config.GOOGLE_CLIENT_SECRET)
+    return bool(client_id() and client_secret())
+
+
+def setup_status() -> dict:
+    """Who set the client up and when. Never the values."""
+    if config.GOOGLE_CLIENT_ID and config.GOOGLE_CLIENT_SECRET:
+        return {"source": "server", "set_by": None, "set_at": None}
+    stored = _stored_client()
+    if stored.get("client_id") and client_secret():
+        return {"source": "settings", "set_by": stored.get("set_by"),
+                "set_at": stored.get("set_at")}
+    return {"source": None, "set_by": None, "set_at": None}
+
+
+def _check_client(the_id: str, the_secret: str) -> None:
+    """Asks Google whether these two belong together, by offering it a code
+    that cannot be real. A real pair is told the code is bad; a wrong pair is
+    told the client is. So a bad paste says so now, not when the first
+    colleague presses Connect and lands on a Google error page."""
+    response = _post(TOKEN_URL, {
+        "code": "not-a-real-code", "client_id": the_id,
+        "client_secret": the_secret, "redirect_uri": redirect_uri(),
+        "grant_type": "authorization_code"})
+    try:
+        error = response.json().get("error", "")
+    except ValueError:
+        error = ""
+    if error in ("invalid_client", "unauthorized_client", "deleted_client",
+                 "disabled_client"):
+        raise MailboxError("Google does not know this client ID and secret as "
+                           "a pair. Copy both again from the same OAuth "
+                           "client.", "bad_client")
+    if error == "redirect_uri_mismatch":
+        raise MailboxError("The client exists, but this address is not among "
+                           "its authorised redirect URIs: " + redirect_uri(),
+                           "bad_redirect")
+
+
+def save_client(session: Session, the_id: str, the_secret: str,
+                user_name: str = "") -> dict:
+    """Stores the customer's OAuth client, once Google has recognised it."""
+    the_id = (the_id or "").strip()
+    the_secret = (the_secret or "").strip()
+    if not the_id or not the_secret:
+        raise MailboxError("Paste both the client ID and the client secret.")
+    if any(c.isspace() for c in the_id + the_secret):
+        raise MailboxError("That looks like more than just the two values. "
+                           "Paste only the client ID and only the secret.")
+    if not the_id.endswith(ID_ENDING):
+        raise MailboxError("That is not a Google client ID. It ends in "
+                           + ID_ENDING + ".")
+    if len(the_secret) < 16:
+        raise MailboxError("That is too short to be a client secret.")
+    if config.GOOGLE_CLIENT_ID and config.GOOGLE_CLIENT_SECRET:
+        raise MailboxError("The client is set on the server itself, and that "
+                           "one is used. Remove it there first.")
+    _check_client(the_id, the_secret)
+
+    # Mailboxes connected through another client cannot be used with this
+    # one: their permission was given to that client. They are let go, and
+    # their owners connect again.
+    previous = _stored_client().get("client_id")
+    if previous and previous != the_id:
+        for box in session.exec(select(Mailbox)).all():
+            session.delete(box)
+        session.commit()
+    settings_store.put(SETUP_KEY, {
+        "client_id": the_id, "secret": _seal(the_secret),
+        "set_by": user_name,
+        "set_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    return setup_status()
+
+
+def remove_client(session: Session) -> dict:
+    """Forgets the client and every mailbox connected through it."""
+    for box in session.exec(select(Mailbox)).all():
+        try:
+            _revoke(_open(box.refresh_token))
+        except MailboxError:
+            pass
+        session.delete(box)
+    session.commit()
+    settings_store.put(SETUP_KEY, {})
+    return setup_status()
 
 
 def redirect_uri() -> str:
@@ -129,7 +250,7 @@ def start_url(user: User) -> str:
         raise MailboxError("Sending from your own mailbox is not set up on "
                            "this server yet.", "unavailable")
     query = {
-        "client_id": config.GOOGLE_CLIENT_ID,
+        "client_id": client_id(),
         "redirect_uri": redirect_uri(),
         "response_type": "code",
         "scope": SCOPES,
@@ -159,8 +280,8 @@ def finish(session: Session, user: User, code: str) -> Mailbox:
     if not configured():
         raise MailboxError("Not set up on this server.", "unavailable")
     response = _post(TOKEN_URL, {
-        "code": code, "client_id": config.GOOGLE_CLIENT_ID,
-        "client_secret": config.GOOGLE_CLIENT_SECRET,
+        "code": code, "client_id": client_id(),
+        "client_secret": client_secret(),
         "redirect_uri": redirect_uri(), "grant_type": "authorization_code"})
     if response.status_code >= 400:
         raise MailboxError("Google did not accept the connection.")
@@ -224,6 +345,10 @@ def status(session: Session, user: User) -> dict:
     box = session.get(Mailbox, user.id)
     return {
         "configured": configured(),
+        # Who set the Google client up, and where it has to send people back
+        # to. Not the client itself.
+        "setup": setup_status(),
+        "redirect_uri": redirect_uri(),
         "connected": box is not None,
         "email": box.email if box else None,
         "problem": box.last_error if box else None,
@@ -237,8 +362,8 @@ def status(session: Session, user: User) -> dict:
 
 def _access_token(session: Session, box: Mailbox) -> str:
     response = _post(TOKEN_URL, {
-        "client_id": config.GOOGLE_CLIENT_ID,
-        "client_secret": config.GOOGLE_CLIENT_SECRET,
+        "client_id": client_id(),
+        "client_secret": client_secret(),
         "refresh_token": _open(box.refresh_token),
         "grant_type": "refresh_token"})
     if response.status_code >= 400:

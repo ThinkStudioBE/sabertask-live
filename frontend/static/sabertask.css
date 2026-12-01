@@ -148,6 +148,9 @@ a { color: var(--brand); }
    an address and not a script, and it should not look like a text link. */
 a.btn { display: inline-block; text-decoration: none; color: inherit; line-height: normal; }
 a.btn.primary { color: #fff; }
+
+/* The installation's part of the mailbox panel, under the personal part. */
+.mailbox-admin { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .btn.primary:hover { background: var(--brand-dark); border-color: var(--brand-dark); }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }

@@ -49,7 +49,7 @@ def meta(session: Session = Depends(get_session), user: User = Depends(current_u
         "me": dict(user_dict(user), is_admin=is_admin(user)),
         # Whether this user can send from their own mailbox, and as whom. The
         # mail tab reads it to decide which button to show.
-        "mailbox": mailbox.status(session, user),
+        "mailbox": dict(mailbox.status(session, user), can_setup=is_admin(user)),
         "team": [user_dict(u) for u in team],
         # Whether the export button belongs on the screen at all. The
         # endpoint refuses regardless; this only keeps a button off a screen

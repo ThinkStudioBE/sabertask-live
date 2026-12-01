@@ -840,12 +840,14 @@ function viewSettings() {
 
   var html = '<div class="view">';
 
+  // The two connections to the customer's own systems come first: their
+  // mailboxes and their CRM. Both are made by them, with keys only they see.
   html += mailboxPanel();
-  html += teamPanel();
   // The CRM connection and the list of countries decide what everybody else
   // sees, so they belong to whoever runs the installation rather than to
   // anybody who happens to be a manager.
   if (isAdmin()) html += hubspotPanel();
+  html += teamPanel();
 
   html += '<div class="panel" style="margin-bottom:14px">'
     + '<h3 style="margin:0 0 4px">Countries to search</h3>'
@@ -1289,26 +1291,83 @@ var MAILBOX_SAID = {
   failed: 'The mailbox could not be connected. Try again.'
 };
 
-/* The user's own mailbox, on the Settings screen. Everybody sees their own:
-   it is a personal connection, not something an admin does for them. */
+/* The steps and the two fields for the customer's own Google client. Shown
+   to an admin when nothing is set up yet, or when they ask to replace it. It
+   is built like the HubSpot panel on purpose: the customer makes the thing in
+   their own account and pastes it here, and nobody at Think Studio sees it. */
+function mailboxSetupForm(box) {
+  return '<ol class="hs-steps">'
+    + '<li>Open <strong>console.cloud.google.com</strong>, signed in with your '
+    + 'work account, and create a project. Call it Sabertask Sales, for '
+    + 'example.</li>'
+    + '<li>Search for <strong>Gmail API</strong> at the top of the page, open '
+    + 'it and press <strong>Enable</strong>.</li>'
+    + '<li>Open <strong>Google Auth Platform</strong> (also called OAuth '
+    + 'consent screen) and press <strong>Get started</strong>. Give it a name '
+    + 'and your own address, and choose <strong>Internal</strong> as the '
+    + 'audience, so only your own colleagues can use it.</li>'
+    + '<li>Under <strong>Clients</strong>, press <strong>Create client</strong> '
+    + 'and choose <strong>Web application</strong>. Under <strong>Authorised '
+    + 'redirect URIs</strong> add exactly this address:'
+    + '<div class="hs-scopes">' + esc(box.redirect_uri || '')
+    + ' <button class="btn sm" data-act="copy-text" data-text="'
+    + esc(box.redirect_uri || '') + '">Copy</button></div></li>'
+    + '<li>Press <strong>Create</strong>. Google shows a <strong>Client '
+    + 'ID</strong> and a <strong>Client secret</strong>. Paste both below.</li>'
+    + '</ol>'
+    + '<div class="set-add">'
+    + '<input type="text" id="gc-id" class="set-inp" style="flex:1 1 420px;max-width:640px" '
+    + 'autocomplete="off" name="google-client-id" spellcheck="false" '
+    + 'placeholder="Client ID, ends in .apps.googleusercontent.com">'
+    + '</div>'
+    + '<div class="set-add" style="margin-top:8px">'
+    // new-password for the same reason as on the HubSpot field: it stops the
+    // browser treating this page as a login and filling the search box.
+    + '<input type="password" id="gc-secret" class="set-inp" '
+    + 'style="flex:1 1 280px;max-width:420px" autocomplete="new-password" '
+    + 'name="google-client-secret" spellcheck="false" placeholder="Client secret">'
+    + '<button class="btn primary" data-act="mailbox-setup">Save and switch on</button>'
+    + (box.configured
+        ? '<button class="btn" data-act="mailbox-setup-close">Cancel</button>' : '')
+    + '</div>'
+    + '<div class="co-sub" style="margin-top:8px">Both are checked with Google '
+    + 'before they are stored, so a wrong paste says so straight away. The '
+    + 'secret is kept encrypted and is never shown again, here or anywhere '
+    + 'else.</div>';
+}
+
+/* Sending from your own mailbox, on the Settings screen. Two things live
+   here. The personal one, which everybody sees: is my own mailbox connected.
+   And, for an admin, the installation's one: the Google client all of those
+   connections go through. */
 function mailboxPanel() {
   var box = myMailbox();
+  var setup = box.setup || {};
+  var intro = '<div class="co-sub" style="margin-bottom:14px">A first mail '
+    + 'leaves from the mailbox of whoever presses Send: your own address, a '
+    + 'copy in your Sent folder, and the reply back to you. It goes through '
+    + 'your own Google Workspace, set up by you. Think Studio, who built this, '
+    + 'never holds a key to it, and this platform can send as you but cannot '
+    + 'read your mail.</div>';
+
   if (!box.configured) {
-    // Only whoever runs the installation can do anything about it.
-    if (!isAdmin()) return '';
+    // Only an admin can do anything about it, so only an admin is told.
+    if (!box.can_setup) return '';
     return '<div class="panel" style="margin-bottom:14px">'
-      + '<h3 style="margin:0 0 4px">Sending from your own mailbox</h3>'
-      + '<div class="co-sub">Not switched on yet. It needs a Google sign-in '
-      + 'client made in your own Google Workspace, with its two values set as '
-      + 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server. Until then '
-      + 'a first mail is copied and sent from your own mail program.</div></div>';
+      + '<h3 style="margin:0 0 4px">Sending from your own mailbox</h3>' + intro
+      + '<div class="hs-state off"><strong>Not switched on</strong>'
+      + '<div class="co-sub">It needs a sign-in client made once in your own '
+      + 'Google Workspace. It takes about five minutes. Until then a first '
+      + 'mail is copied and sent from your own mail program.</div></div>'
+      + mailboxSetupForm(box) + '</div>';
   }
+
   var body;
   if (box.connected) {
-    body = '<div class="hs-state on"><strong>Connected: ' + esc(box.email) + '</strong>'
+    body = '<div class="hs-state on"><strong>Your mailbox is connected: '
+      + esc(box.email) + '</strong>'
       + '<div class="co-sub">A first mail you send from a deal leaves from this '
-      + 'address, is kept in your Sent folder, and is answered to you. This '
-      + 'platform can send as you and cannot read your mail.</div></div>'
+      + 'address.</div></div>'
       + (box.problem
           ? '<div class="hs-warn" style="margin:10px 0 0">' + esc(box.problem) + '</div>'
           : '')
@@ -1317,19 +1376,42 @@ function mailboxPanel() {
       + '<button class="btn sm" data-act="mailbox-disconnect">Disconnect</button>'
       + '</div>';
   } else {
-    body = '<div class="hs-state off"><strong>Not connected</strong>'
-      + '<div class="co-sub">Connect your work mailbox once and you can send a '
-      + 'first mail straight from a deal, as yourself. Google asks for one '
-      + 'permission: to send mail on your behalf. Nothing here can read your '
-      + 'mail.' + ((box.domains || []).length
+    body = '<div class="hs-state off"><strong>Your mailbox is not connected</strong>'
+      + '<div class="co-sub">Connect it once and you can send a first mail '
+      + 'straight from a deal, as yourself. Google asks for one permission: '
+      + 'to send mail on your behalf.' + ((box.domains || []).length
           ? ' Only a mailbox at ' + box.domains.map(esc).join(' or ') + ' can be connected.'
           : '') + '</div></div>'
       + '<div class="set-add" style="margin-top:12px">'
       + '<a class="btn primary sm" href="/api/mailbox/connect">Connect my mailbox</a>'
       + '</div>';
   }
+
+  // The installation's side of it, for whoever runs the installation.
+  var admin = '';
+  if (box.can_setup) {
+    admin = '<div class="mailbox-admin">';
+    if (setup.source === 'server') {
+      admin += '<div class="co-sub" style="margin:0">The Google client is set '
+        + 'on the server itself.</div>';
+    } else if (state.mailboxSetupOpen) {
+      admin += '<div class="co-sub" style="margin:0 0 6px"><strong>Replace the '
+        + 'Google client.</strong> Everybody who connected their mailbox '
+        + 'through the old one connects again.</div>' + mailboxSetupForm(box);
+    } else {
+      admin += '<div class="co-sub" style="margin:0 0 8px">Google client set up'
+        + (setup.set_by ? ' by ' + esc(setup.set_by) : '')
+        + (setup.set_at ? ' on ' + esc(String(setup.set_at).slice(0, 10)) : '')
+        + '. Its ID and secret are stored encrypted and are not shown.</div>'
+        + '<button class="btn sm" data-act="mailbox-setup-open">Replace</button> '
+        + '<button class="btn sm" data-act="mailbox-setup-remove">Remove</button>';
+    }
+    admin += '</div>';
+  }
+
   return '<div class="panel" style="margin-bottom:14px">'
-    + '<h3 style="margin:0 0 10px">Your mailbox</h3>' + body + '</div>';
+    + '<h3 style="margin:0 0 4px">Sending from your own mailbox</h3>' + intro
+    + body + admin + '</div>';
 }
 
 function viewClients() {
@@ -2472,6 +2554,47 @@ document.addEventListener('click', function (event) {
       // A refusal may be about the connection itself; the next paint shows it.
       refreshMeta().then(function () { var id = mailDeal(); if (id) openDeal(id, true); });
     });
+  }
+
+  if (act === 'mailbox-setup') {
+    var gcId = document.getElementById('gc-id').value;
+    var gcSecret = document.getElementById('gc-secret').value;
+    target.disabled = true;
+    target.textContent = 'Checking with Google';
+    api('/api/mailbox/setup', {
+      method: 'POST', body: { client_id: gcId, client_secret: gcSecret }
+    }).then(function () {
+      state.mailboxSetupOpen = false;
+      toast('Switched on. Everybody can connect their mailbox now.');
+      return refreshMeta();
+    }).catch(function (error) {
+      toast(error.message);
+      target.disabled = false;
+      target.textContent = 'Save and switch on';
+    });
+  }
+
+  if (act === 'mailbox-setup-open') { state.mailboxSetupOpen = true; paint(); }
+  if (act === 'mailbox-setup-close') { state.mailboxSetupOpen = false; paint(); }
+
+  if (act === 'mailbox-setup-remove') {
+    if (!window.confirm('Remove the Google client? Nobody can send from the '
+        + 'platform any more, and every connected mailbox is let go. A first '
+        + 'mail can still be copied and sent by hand.')) return;
+    api('/api/mailbox/setup/remove', { method: 'POST', body: {} })
+      .then(function () { toast('Removed'); return refreshMeta(); })
+      .catch(function (error) { toast(error.message); });
+  }
+
+  if (act === 'copy-text') {
+    var wanted = target.dataset.text || '';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(wanted)
+        .then(function () { toast('Copied'); })
+        .catch(function () { toast('Could not copy, select the text instead'); });
+    } else {
+      toast('Could not copy, select the text instead');
+    }
   }
 
   if (act === 'mailbox-disconnect') {
