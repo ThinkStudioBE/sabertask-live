@@ -99,10 +99,16 @@ MAX_TAGS = 4
 SECTOR_TAGS = {
     "cleaning": ["craft=cleaning", "office=cleaning"],
     "window": ["craft=window_cleaning", "craft=cleaning"],
-    "landscaping": ["craft=gardener", "shop=garden_centre", "landuse=plant_nursery"],
+    # Gardeners, not garden centres: a shop that sells plants has no crew
+    # in the field, and on the map the chains came back a hundred and sixty
+    # branches at a time.
+    "landscaping": ["craft=gardener"],
     "facility": ["office=facility_management", "office=property_management"],
     "winter": ["craft=snow_removal", "craft=gardener"],
-    "municipal": ["office=government", "amenity=townhall"],
+    # The town hall, not every government office: office=government is the
+    # tax office, the employment agency and the driving test centre, none of
+    # which runs a public works crew.
+    "municipal": ["amenity=townhall"],
 }
 GENERIC_TAGS = ["office=company"]
 
@@ -1085,6 +1091,18 @@ def search(brief: str) -> Tuple[dict, List[dict]]:
     return criteria, leads
 
 
+def _one_address(value: Optional[str]) -> Optional[str]:
+    value = _clean(value)
+    if not value:
+        return None
+    first = re.split(r"[\s/;,]+", value.strip(" :"))
+    for part in first:
+        part = part.strip(" :<>").lower()
+        if re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", part):
+            return part
+    return None
+
+
 def _from_register(row: dict) -> dict:
     """A register row as a lead.
 
@@ -1110,7 +1128,9 @@ def _from_register(row: dict) -> dict:
         "street": _clean(row.get("street")),
         "website": site_url(row.get("website")),
         "phone": _clean(row.get("phone")),
-        "email": _clean(row.get("email")),
+        # Registers keep the address as somebody typed it: in capitals, two
+        # of them with a slash between, a colon in front.
+        "email": _one_address(row.get("email")),
         "field_staff": row.get("field_staff"),
         "matched_name": False,
         "matched_tag": True,
