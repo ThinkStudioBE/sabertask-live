@@ -609,6 +609,16 @@ function teamPanel() {
       + 'send mail yet, so invitations will not go out. RESEND_API_KEY is not '
       + 'set.</div>';
   }
+  // Who writes the cold mails, said here rather than discovered after reading
+  // five of them and noticing they are all English and all alike.
+  if (canEdit) {
+    html += (data.drafter === 'claude'
+      ? '<div class="co-sub" style="margin:0 0 12px">First mails are written by '
+        + esc(data.drafter_model) + ', in the language of the company.</div>'
+      : '<div class="hs-warn" style="margin:0 0 12px">First mails are coming out '
+        + 'of the plain template, which only writes English: ANTHROPIC_API_KEY '
+        + 'is not set or MAIL_AI is off.</div>');
+  }
 
   html += '<div class="team-list">';
   (data.users || []).forEach(function (row) {

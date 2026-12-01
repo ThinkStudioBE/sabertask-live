@@ -11,6 +11,7 @@ the person chooses their own password through the link in the invitation. The
 rules that decide whether that invitation can go out live in `invites.py`.
 """
 
+import os
 from datetime import datetime
 from typing import List, Optional
 
@@ -137,6 +138,15 @@ def list_users(session: Session = Depends(get_session),
         "invite_domains": invites.domains(),
         "mail_ready": mailer.configured(),
         "mail_from": mailer.sender(),
+        # Whether a draft will be written by Claude or by the plain template.
+        # The difference is visible in the mails themselves, but only after
+        # somebody has read a few and noticed they are all English and all
+        # alike, which is late. It never returns the key, only whether there
+        # is one.
+        "drafter": ("claude" if (config.MAIL_AI_ENABLED
+                                 and os.getenv("ANTHROPIC_API_KEY", "").strip())
+                    else "template"),
+        "drafter_model": config.MAIL_MODEL,
         "segments": [{"key": s["key"], "label": s["short"]} for s in config.SEGMENTS],
         "regions": [{"key": row["key"],
                      "label": row["flag"] + " " + row["label"]}
