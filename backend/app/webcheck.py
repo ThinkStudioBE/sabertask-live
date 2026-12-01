@@ -186,6 +186,27 @@ def desk_addresses(html: str) -> List[str]:
     return found
 
 
+def is_general(local: str, name: str, city: Optional[str]) -> bool:
+    """Whether the part in front of the @ is the company's own front door:
+    info@, burgercontact@, the company's name, or the branch's town. A first
+    name and a surname is a person and is left alone."""
+    local = _fold(local)
+    bare = re.sub(r"[^a-z0-9]", "", local)
+    if any(local.startswith(word) for word in DESK_STARTS):
+        return True
+    if any(word in bare for word in ("contact", "kontakt", "info", "office",
+                                     "service", "post")):
+        return True
+    tokens = name_tokens(name, city)
+    if any(word in bare for word in tokens["own"]):
+        return True
+    joined = "".join(tokens["all"])
+    if len(joined) >= 5 and (joined in bare or bare in joined) and len(bare) >= 5:
+        return True
+    town = re.sub(r"[^a-z0-9]", "", _fold(city or ""))
+    return bool(town) and len(town) >= 4 and bare == town
+
+
 def registration_on(page: str, osm_id: str) -> bool:
     kind, _, number = (osm_id or "").partition("/")
     if not number or kind in ("node", "way", "relation"):
@@ -261,7 +282,7 @@ def check(lead: dict, answer: dict, crowd: Counter) -> dict:
         theirs = (domain == _host(site) or domain.endswith("." + _host(site))
                   or _host(site).endswith("." + domain)
                   or _host(source) == _host(site))
-        desk = any(local.startswith(word) for word in DESK_STARTS)
+        desk = is_general(local, lead["name"], lead["city"])
         if not desk:
             out["why"].append("named address is a person's, not taken")
         elif not theirs:
