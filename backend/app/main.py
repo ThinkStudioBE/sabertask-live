@@ -15,7 +15,7 @@ from .auth import AuthMiddleware, authenticate, make_session_cookie
 from .db import get_session, init_db
 from .api import (
     clients, companies, deals, hubspot, leads, mail, meta, quotes, reports, settings,
-    tasks, transfer,
+    tasks, transfer, users,
 )
 from .seed import DESKS, seed_if_empty, sync_passwords
 from .serializers import user_dict
@@ -94,6 +94,7 @@ app.include_router(reports.router)
 app.include_router(settings.router)
 app.include_router(transfer.router)
 app.include_router(hubspot.router)
+app.include_router(users.router)
 
 
 # Everything between these two comments is for a laptop only. The page is
@@ -125,6 +126,15 @@ def login_page():
     return HTMLResponse(LOCAL_ONLY.sub("", html)
                         .replace("{{APP_PASSWORD}}", "")
                         .replace("{{APP_EMAIL}}", ""))
+
+
+@app.get("/invite", response_class=HTMLResponse)
+def invite_page():
+    """Where an invitation link lands. Outside the login gate by design: the
+    person holding it has no account to sign in with yet, which is the entire
+    point. What protects it is the signature on the link, checked by
+    /api/invite/check before this page draws anything."""
+    return HTMLResponse((config.FRONTEND_DIR / "invite.html").read_text())
 
 
 @app.get("/login.html")

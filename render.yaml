@@ -41,6 +41,16 @@ services:
       # reason is printed once per draft in the service log.
       - key: ANTHROPIC_API_KEY
         sync: false
+      # Invitations. Without RESEND_API_KEY the Team screen says so and the
+      # invitation is refused rather than silently lost; MAIL_FROM has to be a
+      # domain verified in that Resend account, or Resend answers 403 and names
+      # it. INVITE_DOMAINS is who may be invited at all and defaults to
+      # sabertask.com, so it only needs setting if a second company domain
+      # appears.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
       # HubSpot needs nothing here. The customer pastes a private app token
       # they made in their own portal into the Settings screen, and it is kept
       # in the database with the rest of the settings. No key of ours is

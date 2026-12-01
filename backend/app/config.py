@@ -511,6 +511,29 @@ LEAD_CAP_PER_COUNTRY = 250
 # can click through from the deal to the prospect it came from.
 PUBLIC_URL = os.getenv("PUBLIC_URL", "https://sabertask-live.think-studio.com")
 
+# ------------------------------------------------------- invitations, mail ---
+# Outgoing mail goes over Resend's HTTPS API, one key, no SMTP: Render's free
+# plan blocks outbound 587, so SMTP never works from there.
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+RESEND_ENDPOINT = "https://api.resend.com/emails"
+# The sender has to be a domain verified in whatever Resend account that key
+# belongs to, or Resend answers 403 and names the domain. Think Studio runs
+# this deployment, so that is the default; set MAIL_FROM to a sabertask.com
+# address once that domain is verified there.
+MAIL_FROM = os.getenv("MAIL_FROM", "").strip() or "Sabertask Sales <no-reply@think-studio.com>"
+
+# Who may be invited into this pipeline. An invitation is a login to the
+# customer's own prospects and their own clients, so it goes to colleagues and
+# nowhere else. Comma separated, in case a second company domain ever appears.
+INVITE_DOMAINS = [d.strip().lower().lstrip("@")
+                  for d in os.getenv("INVITE_DOMAINS", "sabertask.com").split(",")
+                  if d.strip()]
+# How long an invitation is good for. Long enough to survive a holiday, short
+# enough that a link sitting in a mailbox for a month is worthless. The link
+# also dies the moment it is used, because the signature covers the password
+# hash it is about to replace.
+INVITE_MAX_AGE = 7 * 24 * 3600
+
 QUOTE_PREFIX = "ST"
 QUOTE_VALID_DAYS = 30
 

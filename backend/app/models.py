@@ -36,6 +36,12 @@ class User(SQLModel, table=True):
     # lead is routed. A manager leaves it empty and sees everything.
     segments: Optional[str] = None
     active: bool = Field(default=True)
+    # An invited colleague holds a password nobody has until they set their own,
+    # so these two are how a screen tells "waiting on them" from "signed in at
+    # least once". Without them an account that never accepted looks identical
+    # to one that did, and somebody keeps re-sending invitations into the void.
+    invited_at: Optional[datetime] = None
+    accepted_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow)
 
 

@@ -587,8 +587,8 @@ table.list tbody tr:hover td.act-col { background: var(--brand-50); }
   /* The topbar in two rows: the brand and the actions, then the search at full
      width underneath, which is the one control somebody actually types in. */
   .topbar { flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; }
-  .wordmark { display: none; }
-  .wordmark.lockup { display: block; height: 22px; }
+  .topbar .wordmark { display: none; }
+  .topbar .wordmark.lockup { display: block; height: 22px; }
   .topbar .view-name { display: none; }
   .topbar .grow { display: none; }
   .search { order: 10; flex: 1 1 100%; max-width: none; }
@@ -621,6 +621,8 @@ table.list tbody tr:hover td.act-col { background: var(--brand-50); }
   .tabs button { white-space: nowrap; }
   /* The sentence gets the full width; the date and the button share the next
      line. Three controls on one line of a phone leaves room for none of them. */
+  .team-row { flex-wrap: wrap; }
+  .team-acts { width: 100%; justify-content: flex-start; padding-left: 41px; }
   .step-row { flex-wrap: wrap; }
   .step-row #d-step { flex: 1 1 100%; }
   .step-row #d-step-date { flex: 1 1 auto; }
@@ -802,6 +804,28 @@ button.set-chip.on { border-color: var(--brand); background: var(--brand-50);
 /* Between the website and the map link: present enough to separate them, quiet
    enough not to be read as a bullet list. */
 .sub-sep { opacity: .45; }
+
+/* The team block. One row per account, and the row has to carry four things at
+   a glance: who, where their leads come from, whether they have actually
+   signed in, and whether somebody else claims the same industry. */
+.team-list { display: flex; flex-direction: column; gap: 2px; margin-bottom: 16px; }
+.team-row {
+  display: flex; align-items: flex-start; gap: 11px;
+  padding: 11px 0; border-bottom: 1px solid var(--line-soft);
+}
+.team-row:last-child { border-bottom: 0; }
+.team-row.off { opacity: .55; }
+.team-who { flex: 1; min-width: 0; }
+.team-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.team-add { border-top: 1px solid var(--line); padding-top: 14px; }
+/* The industries, as checkboxes rather than a comma-separated field: the keys
+   are not something anybody should have to type correctly. */
+.team-segs { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 9px; }
+.seg-pick {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--muted); white-space: nowrap;
+}
+.seg-pick input { accent-color: var(--brand); }
 
 /* The HubSpot connection block. Its whole job is to make the difference
    between connected and not connected readable from across a desk. */

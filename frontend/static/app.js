@@ -542,6 +542,123 @@ function viewCompanies() {
 
 /* --------------------------------------------------------------- SETTINGS */
 
+/* The team.
+
+   Everybody can read this, because whose desk an industry sits on is the whole
+   point of the desk strip and a rep should be able to see it. Only a manager
+   can change it, and the server enforces that too: `can_edit` here decides
+   what is drawn, `manager_only` decides what is allowed.
+
+   Nobody is handed a password. A manager adds a name and a company address and
+   the person chooses their own through the link in the invitation, so the
+   three states on a row are: signed in, invited and waiting, or never invited,
+   which is what the desks this app ships with look like. */
+function teamPanel() {
+  var data = state.data.users;
+  if (!data) return '';
+  var canEdit = data.can_edit;
+  var domains = (data.invite_domains || []).map(function (d) { return '@' + d; });
+
+  var html = '<div class="panel" style="margin-bottom:14px">'
+    + '<h3 style="margin:0 0 4px">Team</h3>'
+    + '<div class="co-sub" style="margin-bottom:14px">Every industry belongs to '
+    + 'exactly one person: a new lead goes straight to whoever owns its '
+    + 'industry. '
+    + (canEdit
+        ? 'Invited colleagues pick their own password, so you never have to '
+          + 'hand one out.'
+        : 'Ask a manager to add somebody or move an industry.')
+    + '</div>';
+
+  if (data.orphans && data.orphans.length) {
+    html += '<div class="hs-warn" style="margin:0 0 12px">Nobody owns '
+      + data.orphans.map(esc).join(', ')
+      + '. Leads in those industries arrive unassigned.</div>';
+  }
+  if (!data.mail_ready && canEdit) {
+    html += '<div class="hs-warn" style="margin:0 0 12px">This server cannot '
+      + 'send mail yet, so invitations will not go out. RESEND_API_KEY is not '
+      + 'set.</div>';
+  }
+
+  html += '<div class="team-list">';
+  (data.users || []).forEach(function (row) {
+    var state_label = row.state === 'in'
+      ? '<span class="stage-tag won">signed in</span>'
+      : row.state === 'invited'
+        ? '<span class="stage-tag nurture">invited, waiting</span>'
+        : '<span class="stage-tag">no invitation yet</span>';
+    html += '<div class="team-row' + (row.active ? '' : ' off') + '">'
+      + '<span class="avatar" style="background:' + esc(row.color) + '">'
+      + esc(row.initials) + '</span>'
+      + '<div class="team-who">'
+      + '<div class="co-name">' + esc(row.name)
+      + (row.role === 'manager' ? ' <span class="stage-tag">manager</span>' : '')
+      + (row.active ? '' : ' <span class="stage-tag lost">switched off</span>')
+      + '</div>'
+      + '<div class="co-sub">' + esc(row.email)
+      + (row.title ? ' <span class="sub-sep">&middot;</span> ' + esc(row.title) : '')
+      + '</div>'
+      + '<div class="co-sub">'
+      + (row.segment_labels.length
+          ? row.segment_labels.map(esc).join(', ')
+          : 'the whole floor')
+      + ' <span class="sub-sep">&middot;</span> ' + state_label
+      + '</div>'
+      + (row.clashes && row.clashes.length
+          ? '<div class="hs-warn">Also claimed by somebody else: '
+            + row.clashes.map(esc).join(', ')
+            + '. The first one gets every lead.</div>'
+          : '')
+      + '</div>';
+    if (canEdit) {
+      html += '<div class="team-acts">'
+        + (row.can_invite
+            ? '<button class="btn sm" data-act="user-invite" data-id="' + row.id + '">'
+              + (row.state === 'in' ? 'Reset password' : 'Send invitation')
+              + '</button> '
+            : '<span class="co-sub" style="margin:0;align-self:center">'
+              + 'not a company address</span> ')
+        + '<button class="btn sm" data-act="user-active" data-id="' + row.id
+        + '" data-to="' + (row.active ? '0' : '1') + '">'
+        + (row.active ? 'Switch off' : 'Switch on') + '</button>'
+        + '</div>';
+    }
+    html += '</div>';
+  });
+  html += '</div>';
+
+  if (canEdit) {
+    html += '<div class="team-add">'
+      + '<div class="mail-label">Add a colleague</div>'
+      + '<div class="set-add">'
+      + '<input id="u-name" class="set-inp" style="flex:1;min-width:150px" '
+      + 'placeholder="Name">'
+      + '<input id="u-email" class="set-inp" style="flex:1;min-width:190px" '
+      + 'type="email" autocomplete="off" placeholder="name' + esc(domains[0] || '') + '">'
+      + '</div>'
+      + '<div class="set-add">'
+      + '<select id="u-role" class="set-inp">'
+      + '<option value="rep">Rep, owns industries</option>'
+      + '<option value="manager">Manager, sees the whole floor</option>'
+      + '</select>'
+      + '<button class="btn primary" data-act="user-add">Send invitation</button>'
+      + '</div>'
+      + '<div class="team-segs" id="u-segs">';
+    (data.segments || []).forEach(function (seg) {
+      html += '<label class="seg-pick"><input type="checkbox" value="'
+        + esc(seg.key) + '"> ' + esc(seg.label) + '</label>';
+    });
+    html += '</div>'
+      + '<div class="co-sub">Only ' + domains.map(esc).join(' and ')
+      + ' addresses can be invited: this is a login to your own pipeline. '
+      + 'Leave the industries empty for a manager.</div>'
+      + '</div>';
+  }
+
+  return html + '</div>';
+}
+
 /* The customer's own CRM, connected by the customer, with the customer's own
    token.
 
@@ -638,6 +755,7 @@ function viewSettings() {
 
   var html = '<div class="view">';
 
+  html += teamPanel();
   html += hubspotPanel();
 
   html += '<div class="panel" style="margin-bottom:14px">'
@@ -1529,6 +1647,7 @@ function load() {
   if (state.nav === 'settings') {
     jobs.push(api('/api/settings').then(function (data) { state.data.settings = data; }));
     jobs.push(api('/api/hubspot').then(function (data) { state.data.hubspot = data; }));
+    jobs.push(api('/api/users').then(function (data) { state.data.users = data; }));
   }
   if (state.nav === 'reports') {
     jobs.push(api('/api/reports').then(function (data) { state.data.reports = data; }));
@@ -1737,6 +1856,47 @@ document.addEventListener('click', function (event) {
   if (act === 'country-remove') {
     api('/api/settings/countries/' + target.dataset.code, { method: 'DELETE' })
       .then(function () { toast('Removed from the search'); return refreshMeta(); })
+      .catch(function (error) { toast(error.message); });
+  }
+
+  if (act === 'user-add') {
+    var naam = document.getElementById('u-name').value.trim();
+    var adres = document.getElementById('u-email').value.trim();
+    var rol = document.getElementById('u-role').value;
+    var vakken = [].filter.call(
+      document.querySelectorAll('#u-segs input:checked'),
+      function () { return true; }).map(function (b) { return b.value; });
+    if (naam.length < 2) { toast('Give them a name'); return; }
+    if (!adres) { toast('An email address is how they sign in'); return; }
+    toast('Inviting ' + naam);
+    api('/api/users', { method: 'POST', body: {
+      name: naam, email: adres, role: rol, segments: vakken.join(',')
+    } }).then(function (out) {
+      // The account is made before the mail goes out, so a mail that fails
+      // leaves somebody to invite again rather than half a user. Say which
+      // happened instead of a cheerful "done".
+      toast(out.invited
+        ? 'Invitation sent to ' + out.user.email
+        : 'Account made, but the mail did not go: ' + out.problem);
+      return refreshMeta();
+    }).catch(function (error) { toast(error.message); });
+  }
+
+  if (act === 'user-invite') {
+    api('/api/users/' + target.dataset.id + '/invite', { method: 'POST' })
+      .then(function (out) {
+        toast('Invitation sent to ' + out.user.email);
+        return load();
+      }).catch(function (error) { toast(error.message); });
+  }
+
+  if (act === 'user-active') {
+    var aan = target.dataset.to === '1';
+    if (!aan && !window.confirm('Switch this account off? They cannot sign in '
+        + 'any more. Their name stays on everything they worked on.')) return;
+    api('/api/users/' + target.dataset.id, { method: 'PATCH',
+      body: { active: aan } })
+      .then(function () { toast(aan ? 'Switched on' : 'Switched off'); return refreshMeta(); })
       .catch(function (error) { toast(error.message); });
   }
 

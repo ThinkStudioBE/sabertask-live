@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Set your password - Sabertask Sales</title>
+<link rel="icon" type="image/png" href="/assets/sabertask-mark.png">
+<link rel="apple-touch-icon" href="/assets/sabertask-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/sabertask.css?v=34">
+</head>
+<body>
+<div class="login-page">
+  <form class="login-card" id="form" hidden>
+    <img class="wordmark" src="/assets/sabertask-logo.png"
+         alt="Sabertask" width="1317" height="313">
+    <p class="tag" id="who">Sales platform</p>
+    <div class="field">
+      <label for="password">Choose a password</label>
+      <input id="password" type="password" autocomplete="new-password"
+             minlength="10" required>
+    </div>
+    <div class="field">
+      <label for="again">Type it again</label>
+      <input id="again" type="password" autocomplete="new-password"
+             minlength="10" required>
+    </div>
+    <button class="btn primary" style="width:100%" type="submit">
+      Set password and sign in
+    </button>
+    <div class="err" id="err"></div>
+    <div class="demo-hint" id="rules">
+      At least ten characters. Nobody else sees it, this app included: what is
+      stored is a hash, not the password.
+    </div>
+  </form>
+
+  <div class="login-card" id="dead" hidden>
+    <img class="wordmark" src="/assets/sabertask-logo.png"
+         alt="Sabertask" width="1317" height="313">
+    <p class="tag">Sales platform</p>
+    <div class="demo-hint" style="margin-top:14px;border-top:0;padding-top:0">
+      <b>This link is not valid any more.</b>
+      <p style="margin:10px 0 0">An invitation works once and runs out after
+      seven days. Ask whoever set up your account to send a new one.</p>
+    </div>
+    <a class="btn" style="width:100%;margin-top:16px;text-align:center;
+       text-decoration:none" href="/login">To the sign-in page</a>
+  </div>
+</div>
+
+<script>
+/* The link does the authenticating here, so the first thing this page does is
+   ask the server whether it is still good. Until that comes back it draws
+   neither form: a password box on a dead link is a false promise. */
+var params = new URLSearchParams(window.location.search);
+var token = params.get('token') || '';
+var form = document.getElementById('form');
+var dead = document.getElementById('dead');
+var err = document.getElementById('err');
+
+function fail(message) {
+  err.textContent = message;
+}
+
+fetch('/api/invite/check?token=' + encodeURIComponent(token))
+  .then(function (res) { return res.json(); })
+  .then(function (data) {
+    if (!data.ok) { dead.hidden = false; return; }
+    document.getElementById('who').textContent = data.name + ' · ' + data.email;
+    form.hidden = false;
+    document.getElementById('password').focus();
+  })
+  .catch(function () { dead.hidden = false; });
+
+form.addEventListener('submit', function (event) {
+  event.preventDefault();
+  err.textContent = '';
+  var password = document.getElementById('password').value;
+  if (password !== document.getElementById('again').value) {
+    fail('The two passwords are not the same.');
+    return;
+  }
+  fetch('/api/invite/accept', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: token, password: password })
+  }).then(function (res) {
+    return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+  }).then(function (out) {
+    if (!out.ok) { fail(out.data.detail || 'That did not work.'); return; }
+    // Straight on into the app: they have just proved who they are, so making
+    // them type the password they chose five seconds ago is pure friction.
+    return fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: out.data.email, password: password })
+    }).then(function (res) {
+      window.location.href = res.ok ? '/' : '/login';
+    });
+  }).catch(function () { fail('Could not reach the server.'); });
+});
+</script>
+</body>
+</html>

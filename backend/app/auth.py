@@ -24,6 +24,10 @@ from .models import User
 PUBLIC_PATHS = {
     "/login", "/api/login", "/api/logout", "/api/health",
     "/sabertask.css", "/robots.txt",
+    # An invited colleague has no account to sign in with yet, so the page
+    # where they choose a password cannot sit behind the login. What stands in
+    # for a session is the signature on the link, checked inside the route.
+    "/invite", "/api/invite/check", "/api/invite/accept",
 }
 # Quote pages sit behind the login too. A real deployment would want them
 # shareable with the customer; this one is reachable on a public URL and the
