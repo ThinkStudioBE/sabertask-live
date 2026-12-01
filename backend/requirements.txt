@@ -7,3 +7,6 @@ anthropic==0.125.0
 httpx==0.28.1
 # Only used when DATABASE_URL points at Postgres.
 psycopg[binary]==3.2.9
+
+# Encrypts the mailbox tokens users connect, so they are not readable at rest.
+cryptography==43.0.3

@@ -254,7 +254,7 @@ class Meeting(SQLModel, table=True):
 
 
 class MailDraft(SQLModel, table=True):
-    """A cold mail for one deal: drafted here, sent by hand, logged on the way back.
+    """A cold mail for one deal: drafted here, sent by a person, logged on the way back.
 
     One row per deal, rewritten when a rep asks for a new draft. The body a rep
     edited is theirs, so a redraft only overwrites it when they ask for one.
@@ -271,9 +271,32 @@ class MailDraft(SQLModel, table=True):
     status: str = Field(default="draft", index=True)  # draft | sent | skipped
     edited: bool = Field(default=False)
     sent_at: Optional[datetime] = None
+    # Filled when the platform sent it itself: whose mailbox it left from and
+    # the provider's id for it. Empty when a rep sent it by hand and logged it.
+    sent_from: Optional[str] = None
+    sent_by_id: Optional[int] = None
+    message_id: Optional[str] = None
     skipped_reason: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class Mailbox(SQLModel, table=True):
+    """One user's own mailbox, connected so the platform can send as them.
+
+    The permission asked for is sending and nothing else, so this row cannot
+    be used to read anybody's mail. The token is stored encrypted and is never
+    returned by any endpoint: the screens only ever learn that a mailbox is
+    connected and which address it is.
+    """
+
+    user_id: int = Field(primary_key=True)
+    provider: str = Field(default="google")
+    email: str
+    refresh_token: str                 # encrypted
+    connected_at: datetime = Field(default_factory=utcnow)
+    last_sent_at: Optional[datetime] = None
+    last_error: Optional[str] = None
 
 
 class Lead(SQLModel, table=True):

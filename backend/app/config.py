@@ -684,6 +684,23 @@ INVITE_DOMAINS = [d.strip().lower().lstrip("@")
 # hash it is about to replace.
 INVITE_MAX_AGE = 7 * 24 * 3600
 
+# ------------------------------------------------------------ own mailbox ---
+# A cold mail leaves from the mailbox of whoever pressed Send. Each user
+# connects their own Google Workspace mailbox once, and the platform may then
+# send as them and nothing else: it cannot read their mail.
+#
+# The two values come from an OAuth client made in the customer's own Google
+# Cloud, so the consent screen is theirs and only their people can connect.
+# Paste them in the Render dashboard. Without them the app runs as before and
+# a rep sends from their own mail program.
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+# Whose mailboxes may be connected. A rep who picks a private Gmail account by
+# mistake would otherwise write to prospects from it.
+MAILBOX_DOMAINS = [d.strip().lower().lstrip("@")
+                   for d in os.getenv("MAILBOX_DOMAINS", "").split(",")
+                   if d.strip()] or INVITE_DOMAINS
+
 QUOTE_PREFIX = "ST"
 QUOTE_VALID_DAYS = 30
 

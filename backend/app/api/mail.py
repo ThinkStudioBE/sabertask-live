@@ -1,12 +1,17 @@
-"""Cold mail: draft, edit, send by hand, log the send.
+"""Cold mail: draft, edit, send, log the send.
 
-The deliberate omission is sending, and on this build it is not a convenience:
-every address here belongs to a real company found on the map. The app drafts
-the mail and records that it went out; a person reads it, decides, and sends it
-from their own mailbox. Nothing leaves this machine on its own.
+Every address here belongs to a real company found on the map, so nothing
+leaves this machine on its own. The app drafts the mail; a person reads it,
+decides, and sends it, one mail and one named recipient at a time.
+
+It can go two ways. A user who connected their own mailbox sends from the deal,
+and the mail leaves from their address through their own provider
+(`mailbox.py`). A user who did not copies it, sends it from their own mail
+program, and logs that here. There is no shared sender and no bulk send.
 """
 
 import os
+import threading
 from datetime import datetime
 from typing import Optional
 
@@ -14,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import after_push, config, outreach, settings_store
+from .. import after_push, config, mailbox, outreach, settings_store
 from ..auth import current_user
 from ..db import get_session
 from ..models import Company, Contact, Deal, MailDraft, Note, User
@@ -78,6 +83,7 @@ def _row(deal: Deal, company: Company, owner: Optional[User],
         "preparing": after_push.preparing(deal.id) and not (draft and draft.subject),
         "edited": bool(draft.edited) if draft else False,
         "sent_at": draft.sent_at.isoformat() if draft and draft.sent_at else None,
+        "sent_from": getattr(draft, "sent_from", None) if draft else None,
         "skipped_reason": draft.skipped_reason if draft else None,
     }
 
@@ -270,26 +276,24 @@ def edit_draft(deal_id: int, payload: DraftPatch,
                 _contact_for(session, company.id, deal), draft)
 
 
-@router.post("/mail/{deal_id}/sent")
-def mark_sent(deal_id: int, session: Session = Depends(get_session),
-              user: User = Depends(current_user)):
-    """The rep sent it from their own mailbox; this records what the pipeline
-    needs to know. A lead that has been written to is contacted, and the deal
-    picks up the follow-up step that goes with that stage."""
-    deal, company = _deal_and_company(session, deal_id)
-    draft = session.exec(
-        select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
-    if draft is None or not draft.subject:
-        raise HTTPException(status_code=400, detail="Nothing drafted yet")
-
+def _log_sent(session: Session, deal: Deal, draft: MailDraft, user: User,
+              sent_from: Optional[str] = None, message_id: Optional[str] = None):
+    """What the pipeline needs to know once a mail has gone, however it went:
+    the draft is closed, the touch is on the deal, and a lead that has been
+    written to is contacted and picks up the step that goes with that."""
     now = _utcnow()
     draft.status = "sent"
     draft.sent_at = now
     draft.updated_at = now
+    draft.sent_from = sent_from
+    draft.sent_by_id = user.id
+    draft.message_id = message_id
 
     session.add(Note(
         deal_id=deal.id, user_id=user.id, kind="email",
-        body="Cold mail sent to " + (draft.to_email or "the contact")
+        body="Cold mail sent"
+             + (" from " + sent_from if sent_from else "")
+             + " to " + (draft.to_email or "the contact")
              + ': "' + draft.subject + '"',
     ))
     deal.last_touch_at = now
@@ -302,8 +306,94 @@ def mark_sent(deal_id: int, session: Session = Depends(get_session),
     deal.updated_at = now
     session.commit()
     session.refresh(draft)
+
+
+@router.post("/mail/{deal_id}/sent")
+def mark_sent(deal_id: int, session: Session = Depends(get_session),
+              user: User = Depends(current_user)):
+    """The rep sent it from their own mail program; this records it."""
+    deal, company = _deal_and_company(session, deal_id)
+    draft = session.exec(
+        select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
+    if draft is None or not draft.subject:
+        raise HTTPException(status_code=400, detail="Nothing drafted yet")
+    _log_sent(session, deal, draft, user)
     return _row(deal, company, session.get(User, deal.owner_id) if deal.owner_id else None,
                 _contact_for(session, company.id, deal), draft)
+
+
+class SendIn(BaseModel):
+    subject: Optional[str] = None
+    body: Optional[str] = None
+
+
+# Deals with a mail on its way out, so a second press of the button while the
+# first is still talking to Google cannot send the same mail twice.
+_sending = set()
+_sending_lock = threading.Lock()
+
+
+@router.post("/mail/{deal_id}/send")
+def send_mail(deal_id: int, payload: SendIn,
+              session: Session = Depends(get_session),
+              user: User = Depends(current_user)):
+    """Sends this deal's mail from the mailbox of whoever pressed the button.
+
+    Not from the deal's owner and not from a shared address: the person who
+    reads it and decides it can go is the person it comes from. One mail, one
+    press, one named recipient; there is no way to send several at once.
+    """
+    deal, company = _deal_and_company(session, deal_id)
+    draft = session.exec(
+        select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
+    if draft is None or not draft.subject:
+        raise HTTPException(status_code=400, detail="Nothing drafted yet")
+    if draft.status == "sent":
+        raise HTTPException(status_code=400, detail="That mail has already gone out")
+    if draft.status == "skipped":
+        raise HTTPException(status_code=400, detail="This one is marked as not "
+                            "to be written to. Draft it again first.")
+
+    # What is on the screen is what goes, including edits not saved yet.
+    data = payload.dict(exclude_unset=True)
+    changed = False
+    for field in ("subject", "body"):
+        value = data.get(field)
+        if value is not None and value != getattr(draft, field):
+            setattr(draft, field, value)
+            changed = True
+    if changed:
+        draft.edited = True
+        draft.written_by = "rep"
+        draft.updated_at = _utcnow()
+        session.commit()
+
+    contact = _contact_for(session, company.id, deal)
+    to = draft.to_email or (contact.email if contact else None)
+    if not to:
+        raise HTTPException(status_code=400, detail="This prospect has no "
+                            "mailbox on file, so there is nowhere to send it.")
+    name = draft.to_name or (contact.name if contact else None)
+
+    with _sending_lock:
+        if deal.id in _sending:
+            raise HTTPException(status_code=409, detail="This mail is already "
+                                "being sent.")
+        _sending.add(deal.id)
+    try:
+        sent = mailbox.send(session, user, to, name, draft.subject, draft.body)
+    except mailbox.MailboxError as problem:
+        raise HTTPException(status_code=400, detail=str(problem))
+    finally:
+        with _sending_lock:
+            _sending.discard(deal.id)
+
+    draft.to_email = to
+    _log_sent(session, deal, draft, user, sent["from"], sent["id"])
+    row = _row(deal, company, session.get(User, deal.owner_id) if deal.owner_id else None,
+               _contact_for(session, company.id, deal), draft)
+    row["sent_from"] = sent["from"]
+    return row
 
 
 class SkipIn(BaseModel):

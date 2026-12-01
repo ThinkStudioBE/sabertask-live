@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
-from .. import config, settings_store, hubspot
+from .. import config, settings_store, hubspot, mailbox
 from ..auth import current_user, is_admin
 from ..db import get_session
 from ..models import User
@@ -47,6 +47,9 @@ def meta(session: Session = Depends(get_session), user: User = Depends(current_u
         # installation. A manager sees the whole floor; an admin decides what
         # there is to see, and only the screens that change things ask.
         "me": dict(user_dict(user), is_admin=is_admin(user)),
+        # Whether this user can send from their own mailbox, and as whom. The
+        # mail tab reads it to decide which button to show.
+        "mailbox": mailbox.status(session, user),
         "team": [user_dict(u) for u in team],
         # Whether the export button belongs on the screen at all. The
         # endpoint refuses regardless; this only keeps a button off a screen

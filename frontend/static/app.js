@@ -841,6 +841,7 @@ function viewSettings() {
 
   var html = '<div class="view">';
 
+  html += mailboxPanel();
   html += teamPanel();
   // The CRM connection and the list of countries decide what everybody else
   // sees, so they belong to whoever runs the installation rather than to
@@ -1230,18 +1231,106 @@ function mailEditor(row) {
   if (row.subject) {
     html += '<button class="btn sm" data-act="mail-copy">Copy</button>';
   }
+  var box = myMailbox();
   if (row.subject && row.status !== 'sent') {
-    html += '<button class="btn sm" data-act="mail-save">Save edits</button>'
-      + '<button class="btn primary sm" data-act="mail-sent"'
-      + (row.to_email ? '' : ' disabled') + '>I sent this</button>';
+    html += '<button class="btn sm" data-act="mail-save">Save edits</button>';
+    if (box.connected) {
+      // The address is on the button: whoever presses it is who it comes from.
+      html += '<button class="btn primary sm" data-act="mail-send"'
+        + (row.to_email && row.status !== 'skipped' ? '' : ' disabled') + '>Send from '
+        + esc(box.email) + '</button>'
+        + '<button class="btn sm" data-act="mail-sent"'
+        + (row.to_email ? '' : ' disabled')
+        + ' title="You sent it from your own mail program: log it here">'
+        + 'I sent it myself</button>';
+    } else {
+      html += '<button class="btn primary sm" data-act="mail-sent"'
+        + (row.to_email ? '' : ' disabled') + '>I sent this</button>';
+    }
   }
   if (row.status !== 'sent' && row.status !== 'skipped') {
     html += '<button class="btn sm" data-act="mail-skip">Do not write</button>';
   }
   html += '</div>';
-  html += '<div class="mail-note">The mail goes out from your own mailbox. '
-    + '"I sent this" logs the touch and moves the deal on.</div>';
+  if (row.status === 'sent' && row.sent_from) {
+    html += '<div class="mail-note">Sent from ' + esc(row.sent_from)
+      + '. The reply comes back to that mailbox.</div>';
+  } else if (box.connected) {
+    html += '<div class="mail-note">Send leaves from your own mailbox, '
+      + esc(box.email) + ': it is in your Sent folder and the reply comes back '
+      + 'to you. The deal is logged and moved on by itself.</div>';
+  } else if (box.configured) {
+    html += '<div class="mail-note">Connect your mailbox once and you can send '
+      + 'from here, as yourself. <a href="/api/mailbox/connect">Connect my '
+      + 'mailbox</a>. Until then: copy it, send it from your own mail program, '
+      + 'and press "I sent this".</div>';
+  } else {
+    html += '<div class="mail-note">The mail goes out from your own mailbox. '
+      + '"I sent this" logs the touch and moves the deal on.</div>';
+  }
   return html;
+}
+
+/* Whether this user can send from here, and as whom. Read off /api/meta, so
+   it is the same answer on every screen. */
+function myMailbox() {
+  return (state.meta && state.meta.mailbox) || {};
+}
+
+/* What to say when the browser comes back from Google. Codes, not sentences,
+   travel in the address, so nobody's mail address ends up in a URL. */
+var MAILBOX_SAID = {
+  connected: 'Mailbox connected. You can send from a deal now.',
+  declined: 'Nothing connected: the Google screen was closed or cancelled.',
+  expired: 'That took too long. Press Connect again.',
+  wrong_domain: 'That is not a company mailbox. Pick your work account.',
+  no_permission: 'Google gave no permission to send. Try again and allow it.',
+  unavailable: 'Sending from your own mailbox is not set up here yet.',
+  reconnect: 'The connection has to be made again.',
+  failed: 'The mailbox could not be connected. Try again.'
+};
+
+/* The user's own mailbox, on the Settings screen. Everybody sees their own:
+   it is a personal connection, not something an admin does for them. */
+function mailboxPanel() {
+  var box = myMailbox();
+  if (!box.configured) {
+    // Only whoever runs the installation can do anything about it.
+    if (!isAdmin()) return '';
+    return '<div class="panel" style="margin-bottom:14px">'
+      + '<h3 style="margin:0 0 4px">Sending from your own mailbox</h3>'
+      + '<div class="co-sub">Not switched on yet. It needs a Google sign-in '
+      + 'client made in your own Google Workspace, with its two values set as '
+      + 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the server. Until then '
+      + 'a first mail is copied and sent from your own mail program.</div></div>';
+  }
+  var body;
+  if (box.connected) {
+    body = '<div class="hs-state on"><strong>Connected: ' + esc(box.email) + '</strong>'
+      + '<div class="co-sub">A first mail you send from a deal leaves from this '
+      + 'address, is kept in your Sent folder, and is answered to you. This '
+      + 'platform can send as you and cannot read your mail.</div></div>'
+      + (box.problem
+          ? '<div class="hs-warn" style="margin:10px 0 0">' + esc(box.problem) + '</div>'
+          : '')
+      + '<div class="set-add" style="margin-top:12px">'
+      + '<a class="btn sm" href="/api/mailbox/connect">Connect again</a>'
+      + '<button class="btn sm" data-act="mailbox-disconnect">Disconnect</button>'
+      + '</div>';
+  } else {
+    body = '<div class="hs-state off"><strong>Not connected</strong>'
+      + '<div class="co-sub">Connect your work mailbox once and you can send a '
+      + 'first mail straight from a deal, as yourself. Google asks for one '
+      + 'permission: to send mail on your behalf. Nothing here can read your '
+      + 'mail.' + ((box.domains || []).length
+          ? ' Only a mailbox at ' + box.domains.map(esc).join(' or ') + ' can be connected.'
+          : '') + '</div></div>'
+      + '<div class="set-add" style="margin-top:12px">'
+      + '<a class="btn primary sm" href="/api/mailbox/connect">Connect my mailbox</a>'
+      + '</div>';
+  }
+  return '<div class="panel" style="margin-bottom:14px">'
+    + '<h3 style="margin:0 0 10px">Your mailbox</h3>' + body + '</div>';
 }
 
 function viewClients() {
@@ -1955,17 +2044,22 @@ window.addEventListener('resize', markScrollers);
 /* Both settings live in /api/meta as well: the country list drives filters
    everywhere and the currency drives every amount on screen, so a change to
    either is pulled back before anything is drawn again. */
+function takeMeta(meta) {
+  state.meta = meta;
+  // Taking the whole prospect list out as a file is off during a trial: the
+  // list is the thing being trialled. The endpoint refuses either way; this
+  // keeps the button off the screen rather than letting somebody press it
+  // and read a refusal. Done here so it holds from the very first paint and
+  // not only after a setting was changed.
+  if (!meta.export_enabled) {
+    var knop = document.getElementById('btn-export');
+    if (knop) knop.remove();
+  }
+}
+
 function refreshMeta() {
   return api('/api/meta').then(function (meta) {
-    state.meta = meta;
-    // Taking the whole prospect list out as a file is off during a trial: the
-    // list is the thing being trialled. The endpoint refuses either way; this
-    // keeps the button off the screen rather than letting somebody press it
-    // and read a refusal.
-    if (!meta.export_enabled) {
-      var knop = document.getElementById('btn-export');
-      if (knop) knop.remove();
-    }
+    takeMeta(meta);
     return load();
   });
 }
@@ -2356,6 +2450,39 @@ document.addEventListener('click', function (event) {
     }
   }
 
+  if (act === 'mail-send') {
+    var box = myMailbox();
+    var subjectEl = document.getElementById('mail-subject');
+    var bodyEl = document.getElementById('mail-body');
+    var toEl = document.querySelector('.mail-head .co-sub');
+    // It cannot be taken back, so it asks once and names both ends.
+    if (!window.confirm('Send this mail now?\n\nFrom: ' + (box.email || 'your mailbox')
+        + '\nTo: ' + (toEl ? toEl.textContent : 'the contact')
+        + '\n\nIt leaves straight away and cannot be recalled.')) return;
+    target.disabled = true;
+    target.textContent = 'Sending';
+    api('/api/mail/' + mailDeal() + '/send', {
+      method: 'POST',
+      body: { subject: subjectEl ? subjectEl.value : null,
+              body: bodyEl ? bodyEl.value : null }
+    }).then(function (row) {
+      toast('Sent from ' + (row.sent_from || box.email));
+      afterMail();
+    }).catch(function (error) {
+      toast(error.message);
+      // A refusal may be about the connection itself; the next paint shows it.
+      refreshMeta().then(function () { var id = mailDeal(); if (id) openDeal(id, true); });
+    });
+  }
+
+  if (act === 'mailbox-disconnect') {
+    if (!window.confirm('Disconnect your mailbox? You can still copy a mail '
+        + 'and send it from your own mail program.')) return;
+    api('/api/mailbox/disconnect', { method: 'POST', body: {} })
+      .then(function () { toast('Mailbox disconnected'); return refreshMeta(); })
+      .catch(function (error) { toast(error.message); });
+  }
+
   if (act === 'mail-sent') {
     api('/api/mail/' + mailDeal() + '/sent', { method: 'POST', body: {} })
       .then(function (row) {
@@ -2576,7 +2703,8 @@ document.getElementById('q').addEventListener('input', function (event) {
 
 document.getElementById('btn-new').addEventListener('click', function () { newDealModal(); });
 document.getElementById('btn-import').addEventListener('click', function () { importModal(); });
-document.getElementById('btn-export').addEventListener('click', function () {
+var exportButton = document.getElementById('btn-export');
+if (exportButton) exportButton.addEventListener('click', function () {
   window.location.href = '/api/export/contacts.csv'
     + (state.segments.length ? '?segment=' + state.segments.join(',') : '');
 });
@@ -2584,10 +2712,19 @@ document.getElementById('btn-export').addEventListener('click', function () {
 /* ------------------------------------------------------------------ start */
 
 api('/api/meta').then(function (meta) {
-  state.meta = meta;
+  takeMeta(meta);
   // A manager owns no deals of their own, so "my desk" would open empty for
   // them. They start on the whole floor instead.
   if (meta.me.role === 'manager') state.scope = 'team';
+  // Back from Google after connecting a mailbox: say how it went, land on the
+  // screen where it shows, and take the code out of the address so a reload
+  // does not say it again.
+  var back = /[?&]mailbox=([a-z_]+)/.exec(window.location.search);
+  if (back) {
+    state.nav = 'settings';
+    window.history.replaceState(null, '', window.location.pathname);
+    setTimeout(function () { toast(MAILBOX_SAID[back[1]] || MAILBOX_SAID.failed); }, 400);
+  }
   return load();
 }).catch(function (error) {
   if (error.message !== 'auth') {

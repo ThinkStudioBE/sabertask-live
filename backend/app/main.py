@@ -17,6 +17,7 @@ from .api import (
     clients, companies, deals, hubspot, leads, mail, meta, quotes, reports, settings,
     tasks, transfer, users,
 )
+from .api import mailbox as mailbox_api
 from .seed import DESKS, seed_if_empty, sync_passwords
 from .serializers import user_dict
 
@@ -97,6 +98,7 @@ app.include_router(settings.router)
 app.include_router(transfer.router)
 app.include_router(hubspot.router)
 app.include_router(users.router)
+app.include_router(mailbox_api.router)
 
 
 # Everything between these two comments is for a laptop only. The page is

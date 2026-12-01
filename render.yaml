@@ -51,6 +51,16 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
+      # Sending a cold mail from the mailbox of whoever pressed Send. The two
+      # values come from an OAuth client made in the customer's own Google
+      # Cloud (consent screen "Internal", Gmail API on, redirect
+      # https://<this host>/api/mailbox/callback). Each user then connects
+      # their own mailbox once under Settings. Without them the app runs as
+      # before and a rep sends from their own mail program.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       # Taking the whole prospect list out as a CSV. Off unless this says 1,
       # because during a trial the list is the thing being trialled. Turn it on
       # when the contract is signed and the button comes back with it.
