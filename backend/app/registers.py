@@ -39,6 +39,7 @@ a real company or there is no row.
 
 import json
 import os
+import re
 import subprocess
 from typing import Dict, List, Optional
 
@@ -195,6 +196,23 @@ def _segment_of(code: str, value: str) -> str:
 # decides when to stop; this is the backstop for a register that keeps handing
 # out full pages, so one search can never turn into a crawl.
 PAGE_LIMIT = 10
+_ADDRESS = re.compile(r"^[^@\s<>,;]+@[^@\s<>,;]+\.[a-z]{2,}$")
+
+
+def site_url(value: Optional[str]) -> Optional[str]:
+    """A website as a link opens it. Registers hold it the way it is painted
+    on a van, "daleanleggsgartner.no", and without a scheme a browser reads
+    that as a page on whatever site it is already on. The same rule as the
+    one the map search uses; kept here because that module imports this one."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    if value.startswith(("http://", "https://")):
+        return value[:300]
+    if value.startswith("//"):
+        return ("https:" + value)[:300]
+    return ("https://" + value.lstrip("/"))[:300]
+
 
 BRREG_URL = "https://data.brreg.no/enhetsregisteret/api/enheter"
 BRREG_KOMMUNER = "https://data.brreg.no/enhetsregisteret/api/kommuner"
@@ -219,6 +237,25 @@ def _kommune_numbers(cities: List[str]) -> List[str]:
         if number and number not in numbers:
             numbers.append(number)
     return numbers
+
+
+def norway_contacts(row: dict) -> dict:
+    """What the Norwegian register itself publishes about reaching a company.
+
+    A company files its own website, mail address and phone number with the
+    register, and the register hands them out with everything else. For a
+    year this app asked for the company and threw those three fields away,
+    then paid to look the same companies up on the web. They are the official
+    answer, so they are taken as they stand.
+    """
+    site = (row.get("hjemmeside") or "").strip()
+    mail = (row.get("epostadresse") or "").strip().lower()
+    phone = (row.get("telefon") or row.get("mobil") or "").strip()
+    return {
+        "website": site_url(site) if site and "@" not in site and "." in site else None,
+        "email": mail if _ADDRESS.match(mail) else None,
+        "phone": ("+47 " + phone) if phone and not phone.startswith("+") else (phone or None),
+    }
 
 
 def _norway(segments: List[str], cities: List[str], cap: int) -> List[dict]:
@@ -269,10 +306,8 @@ def _norway(segments: List[str], cities: List[str], cap: int) -> List[dict]:
                     "country": "NO",
                     "city": (address.get("poststed") or "").title() or None,
                     "street": street,
-                    "website": None,
-                    "phone": None,
-                    "email": None,
                     "field_staff": row.get("antallAnsatte"),
+                    **norway_contacts(row),
                 })
     return leads
 
@@ -280,6 +315,15 @@ def _norway(segments: List[str], cities: List[str], cap: int) -> List[dict]:
 # -------------------------------------------------------------------- Finland ---
 
 PRH_URL = "https://avoindata.prh.fi/opendata-ytj-api/v3/companies"
+
+
+def finland_website(row: dict) -> Optional[str]:
+    """The website a Finnish company registered, when it registered one. The
+    Finnish register publishes no mail address and no phone number."""
+    site = ((row.get("website") or {}).get("url") or "").strip()
+    if not site or "@" in site or "." not in site or " " in site:
+        return None
+    return site_url(site)
 
 
 def _finland(segments: List[str], cities: List[str], cap: int) -> List[dict]:
@@ -294,7 +338,12 @@ def _finland(segments: List[str], cities: List[str], cap: int) -> List[dict]:
                 return leads
             page = 1
             rows = []
-            while page <= PAGE_LIMIT and len(leads) + len(rows) < cap:
+            # Further than the cap on purpose. The register answers in no
+            # useful order, and most of what it holds for these trades is one
+            # person with a van and no website. Reading a few pages more and
+            # putting the companies that registered a website first fills the
+            # list with firms somebody can actually write to.
+            while page <= PAGE_LIMIT and len(rows) < max(cap * 3, 300):
                 params = {"mainBusinessLine": code, "page": page}
                 if place:
                     params["location"] = place
@@ -304,6 +353,7 @@ def _finland(segments: List[str], cities: List[str], cap: int) -> List[dict]:
                 if len(batch) < 100:
                     break
                 page += 1
+            rows.sort(key=lambda row: 0 if finland_website(row) else 1)
             for row in rows:
                 if len(leads) >= cap:
                     return leads
@@ -341,7 +391,7 @@ def _finland(segments: List[str], cities: List[str], cap: int) -> List[dict]:
                     "country": "FI",
                     "city": (city or "").title() or None,
                     "street": street,
-                    "website": None,
+                    "website": finland_website(row),
                     "phone": None,
                     "email": None,
                     "field_staff": None,

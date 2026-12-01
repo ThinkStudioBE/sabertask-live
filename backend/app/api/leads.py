@@ -155,15 +155,26 @@ def run_search(payload: BriefIn, session: Session = Depends(get_session),
 @router.get("/leads/searches")
 def list_searches(session: Session = Depends(get_session),
                   user: User = Depends(current_user)):
-    """What has already been looked for, newest first."""
-    records = session.exec(select(LeadSearch)).all()
-    users = {u.id: u for u in session.exec(select(User)).all()}
-    leads = session.exec(select(Lead)).all()
+    """What has already been looked for and found something, newest first.
 
+    A search that put nothing on the list is left out. It is offered here as
+    a filter, and a filter that shows an empty list is a wasted click: after a
+    night of searching every province for six industries, the twelve newest
+    were all zeros and the searches that had found anything were pushed out
+    of sight.
+    """
+    records = session.exec(
+        select(LeadSearch).where(LeadSearch.kept > 0)).all()
+    users = {u.id: u for u in session.exec(select(User)).all()}
+
+    # Only the ids, and only of what went into the pipeline: this runs on
+    # every visit to the Leads screen, and reading the whole list for a count
+    # was eight thousand rows to answer a question about a dozen.
     added = {}
-    for lead in leads:
-        if lead.status == "added" and lead.search_id:
-            added[lead.search_id] = added.get(lead.search_id, 0) + 1
+    for search_id in session.exec(
+            select(Lead.search_id).where(Lead.status == "added")).all():
+        if search_id:
+            added[search_id] = added.get(search_id, 0) + 1
 
     rows = []
     for record in sorted(records, key=lambda r: r.created_at, reverse=True)[:12]:
