@@ -128,11 +128,35 @@ SEAT_TIERS = [
 # None and the deal is created with the starter figure marked as an estimate,
 # because a forecast built on a number nobody checked is worse than a forecast
 # that admits what it is.
-def seats_for(field_staff: Optional[int]) -> Optional[dict]:
-    """{worker, planner, admin} for a crew this size, or None if unknown."""
+# Two headcounts are not a crew. A public body's payroll counts teachers,
+# nurses and clerks, of whom a handful work in the field, so it says nothing
+# about seats. And a group of four thousand does not start on four thousand
+# seats: a first rollout is one region or one division.
+SEAT_SEGMENTS_WITHOUT_CREW = ("municipal",)
+SEAT_CEILING = 250
+
+
+def seats_counted(field_staff: Optional[int], segment: Optional[str] = None) -> bool:
+    """True when the seats can be counted from the headcount as it stands."""
+    if not field_staff or field_staff < 1:
+        return False
+    if segment in SEAT_SEGMENTS_WITHOUT_CREW:
+        return False
+    return int(field_staff) <= SEAT_CEILING
+
+
+def seats_for(field_staff: Optional[int],
+              segment: Optional[str] = None) -> Optional[dict]:
+    """{worker, planner, admin} for a crew this size, or None if unknown.
+
+    Above the ceiling the figure is the ceiling, and `seats_counted` says it
+    is an estimate. For a public body there is no figure at all.
+    """
     if not field_staff or field_staff < 1:
         return None
-    workers = int(field_staff)
+    if segment in SEAT_SEGMENTS_WITHOUT_CREW:
+        return None
+    workers = min(int(field_staff), SEAT_CEILING)
     planners = max(1, round(workers / 10)) if workers >= 8 else 0
     admins = max(1, round(workers / 25))
     # The planners come out of the field, they are not extra people.

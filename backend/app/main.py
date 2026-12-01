@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from . import config
+from . import config, webfinder
 from .auth import AuthMiddleware, authenticate, make_session_cookie
 from .db import get_session, init_db
 from .api import (
@@ -41,6 +41,8 @@ def startup():
     init_db()
     seed_if_empty()
     sync_passwords()
+    # Idle until a row in the settings table tells it to work.
+    webfinder.start()
 
 
 @app.get("/api/health")

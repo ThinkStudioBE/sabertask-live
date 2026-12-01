@@ -463,8 +463,8 @@ function boardHtml(data) {
         + '<span class="meta">' + esc(deal.flag) + ' ' + esc(deal.city || '') + '</span></div>'
         + '<div class="row"><span class="mrr">' + money(deal.mrr) + '</span>'
         + '<span class="meta">/ mo &middot; ' + deal.seats + ' users'
-        + (deal.seats_estimated ? ' <span title="Starter figure: nobody has '
-          + 'their headcount yet">est.</span>' : '') + '</span></div>'
+        + (deal.seats_estimated ? ' <span title="An estimate, not a count '
+          + 'of their field staff">est.</span>' : '') + '</span></div>'
         + '<div class="row">' + (deal.owner ? avatar(deal.owner) : '')
         + (deal.next_action ? dueTag(deal.next_action_date) : '')
         + (deal.trial_day !== null && deal.trial_day !== undefined
@@ -1487,11 +1487,17 @@ function dealDrawer(payload) {
     html += '<dl class="kv">'
       + '<dt>Industry</dt><dd>' + segTag(deal) + ' ' + esc(deal.segment_label) + '</dd>'
       + '<dt>Plan</dt><dd>' + esc(deal.plan_label) + '</dd>'
-      + '<dt>Users</dt><dd>' + deal.seats + ' of ' + (deal.field_staff || '?') + ' field staff'
+      + '<dt>Users</dt><dd>' + deal.seats + ' of ' + (deal.field_staff || '?')
+        + (deal.seats_estimated && deal.field_staff ? ' employees' : ' field staff')
       + (deal.seats_estimated
-          ? '<div class="hs-warn" style="margin-top:4px">A starter figure, not a '
-            + 'count: nobody has their headcount yet. Ask them, or look for it '
-            + 'on their site from the Contacts tab, and set the seats.</div>'
+          ? '<div class="hs-warn" style="margin-top:4px">'
+            + (deal.field_staff
+              ? 'An estimate: ' + deal.field_staff + ' is the whole organisation, '
+                + 'not the people who would carry the app. Ask how many work in '
+                + 'the field and set the seats.'
+              : 'A starter figure, not a count: nobody has their headcount yet. '
+                + 'Ask them, or look for it on their site from the Contacts tab, '
+                + 'and set the seats.') + '</div>'
           : '') + '</dd>'
       + '<dt>Probability</dt><dd>' + deal.probability + '%, weighted ' + money(deal.weighted) + '</dd>'
       + '<dt>Source</dt><dd>' + esc(deal.channel_label) + '</dd>'

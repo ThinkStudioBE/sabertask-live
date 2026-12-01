@@ -285,6 +285,19 @@ TEAM_AFTER = re.compile(
     r"\s*(\d{1,4})(?![\d.,]\d)\b", re.IGNORECASE)
 
 
+# Words that turn a figure into somebody else's: a ceiling, a size class, or
+# the day in front of an opening hour.
+NOT_THEIR_COUNT = re.compile(
+    r"(?:\bop til|\bup to|\btot en met|\btot|\bbis zu|\bmax\.?|\bmaximaal|"
+    r"\bh[øo]jst|\bunder|\bfewer than|\bless than|\bf[æa]rre end|"
+    r"\bminder dan|\bmindre end|\bf[äa]rre [äa]n|"
+    r"mandag|tirsdag|onsdag|torsdag|fredag|l[øo]rdag|s[øo]ndag|"
+    r"maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"m[åa]ndag|tisdag|l[öo]rdag|s[öo]ndag|\bkl\.?)\W*(?:\d{1,2}\s*[-–]\s*)?$",
+    re.IGNORECASE)
+
+
 def _headcount(plain: str) -> Optional[int]:
     """How many people this page says the company employs, or None.
 
@@ -300,6 +313,12 @@ def _headcount(plain: str) -> Optional[int]:
             # A crew of two is a company; four thousand is a group, and both
             # happen. Nineteen hundred is a founding year.
             if not (2 <= number <= 4000) or 1900 <= number <= 2100:
+                continue
+            # What stands in front decides whether the figure is theirs. "Up
+            # to 250 employees" is a size class they serve, and "Friday 10-15"
+            # followed by a staff heading is an opening hour.
+            before = plain[max(0, match.start() - 40):match.start(1)]
+            if NOT_THEIR_COUNT.search(before):
                 continue
             found.append(number)
     if not found:

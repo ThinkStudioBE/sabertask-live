@@ -1,0 +1,386 @@
+"""Reads back what a web search claimed, and keeps only what is really there.
+
+`webfinder` asked a model where a company lives and stored the answer. That
+answer is a claim. This fetches the pages themselves and copies onto the lead
+only what stands on them:
+
+- a website, when the page answers and is recognisably this company's: its
+  name is in the address, or its registration number is on the page, or its
+  full name and its town are on a page that no other lead was pointed at;
+- a mail address, when it is a general mailbox printed on that website, or
+  printed on the page the model named and belonging to the company's domain.
+
+Nothing is built from a pattern and no person's name is taken. A lead the
+check cannot confirm stays exactly as it was.
+
+    python -m app.webcheck            check everything waiting, then stop
+    python -m app.webcheck --watch    keep checking while the search runs
+"""
+import json
+import re
+import sys
+import time
+import unicodedata
+from collections import Counter
+from concurrent import futures
+from datetime import datetime
+from html import unescape
+from typing import List, Optional
+from urllib.parse import urlparse
+
+import httpx
+from sqlmodel import Session, select
+
+from . import contact_finder
+from .db import engine
+from .leadfinder import _score
+from .models import AppSetting, Lead, LeadWebSearch
+from .webfinder import ORDER_KEY
+
+WORKERS = 8
+BLOCK = 40
+TIMEOUT = 6.0
+AGENT = contact_finder.AGENT
+
+# Places that list companies rather than being one. The list is a first
+# sieve, not the proof: a page nobody has heard of is caught by the rule that
+# a site named for many different leads is a directory.
+DIRECTORIES = (
+    "facebook.", "linkedin.", "instagram.", "twitter.", "youtube.", "tiktok.",
+    "google.", "wikipedia.", "proff.", "finder.fi", "gulesider.", "1881.no",
+    "kompass.", "yelp.", "yellowpages.", "goudengids.", "krak.dk", "eniro.",
+    "hitta.se", "allabolag.", "brreg.no", "ytj.fi", "kvk.nl", "virk.dk",
+    "opencorporates.", "dnb.com", "bizzy.", "companyweb.", "trustpilot.",
+    "tripadvisor.", "mapquest.", "bbb.org", "indeed.", "glassdoor.",
+    "purehelp.", "regnskapstall.", "asiakastieto.", "fonecta.", "kauppalehti.",
+    "taloussanomat.", "suomenyritykset.", "largestcompanies.", "merinfo.",
+    "ratsit.", "bolagsfakta.", "zoominfo.", "rocketreach.", "crunchbase.",
+    "europages.", "cylex", "openingstijden", "telefoonboek.", "detelefoongids.",
+    "infobel.", "werkspot.", "homeadvisor.", "angi.com", "houzz.", "nextdoor.",
+    "manta.com", "chamberofcommerce.", "buzzfile.", "canpages.", "411.ca",
+    "finn.no", "vainu.", "yritystele.", "020202.fi", "bedrift.", "firmania.",
+    "cybo.", "hotfrog.", "foursquare.", "apple.com", "bing.com", "waze.",
+    "drimble.", "oozo.", "bedrijvenpagina.", "telefoonboek", "kvkcheck",
+    "datocapital.", "northdata.", "lursoft.", "tietopalvelu.", "is.fi",
+    "paikat.", "yrityshaku.", "nettikatalogi.", "enento.", "roaring.",
+    "1881.", "180.no", "bisnode.", "gelbeseiten.", "pagesjaunes.", "x.com",
+)
+# Legal forms and the words every company in these trades has in its name.
+LEGAL = {"as", "asa", "ab", "oy", "oyj", "ky", "tmi", "bv", "nv", "bvba",
+         "srl", "sprl", "vof", "aps", "ivs", "ltd", "inc", "llc", "co", "corp",
+         "gmbh", "enk", "ans", "da", "hb", "kb", "ek", "sa", "vzw", "cv",
+         "cvba", "ag", "the", "and", "og", "en", "ja", "och", "de", "het",
+         "van", "i", "af"}
+GENERIC = {"cleaning", "clean", "renhold", "rengoring", "stad", "stadning",
+           "siivous", "siivouspalvelu", "schoonmaak", "schoonmaakbedrijf",
+           "service", "services", "facility", "facilities", "group", "gruppen",
+           "holding", "kommune", "kommun", "kunta", "kaupunki", "gemeente",
+           "municipality", "city", "town", "county", "hoveniers", "hovenier",
+           "tuinen", "garden", "gardens", "landscaping", "anlaeg", "have",
+           "eiendom", "ejendom", "fastighet", "kiinteisto", "vastgoed",
+           "property", "management", "maintenance", "vaktmester", "drift",
+           "palvelu", "palvelut", "tjenester", "norge", "norway", "suomi",
+           "finland", "sverige", "danmark", "nederland", "belgie", "company",
+           "bedrijf", "firma", "window", "windows", "glazenwasser"}
+# A mailbox that belongs to the building. Wider than the site reader's list,
+# because town halls answer on postmottak@ and kirjaamo@ and not on info@.
+DESK_STARTS = contact_finder.DESK_LOCAL + (
+    "kunde", "klant", "asiakas", "toimisto", "myynti", "recepti", "epost",
+    "hei", "hallo", "administrati", "secretari", "balie", "gemeente",
+    "kommun", "kirjaamo", "servicetorg", "registrat", "enquir", "inquir",
+    "general", "kontor", "resepsjon", "reception", "team", "welcome",
+    "welkom", "desk", "front", "bestuur", "stadhuis", "raadhus", "radhus")
+NOT_AN_ADDRESS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "css", "js")
+NOT_A_MAILBOX = ("sentry.", "wixpress.", "example.", "domain.", "email.com",
+                 "yourdomain", "godaddy.", "wix.com", "squarespace.")
+
+
+def _fold(text: str) -> str:
+    text = (text or "").lower()
+    for odd, plain in (("ø", "o"), ("æ", "ae"), ("å", "a"), ("ß", "ss")):
+        text = text.replace(odd, plain)
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
+def _fetch(url: str) -> Optional[str]:
+    try:
+        response = httpx.get(url, timeout=TIMEOUT, follow_redirects=True,
+                             headers={"User-Agent": AGENT,
+                                      "Accept": "text/html,*/*"})
+    except (httpx.HTTPError, ValueError, UnicodeError):
+        return None
+    if response.status_code >= 400:
+        return None
+    kind = response.headers.get("content-type", "")
+    if "html" not in kind and "text" not in kind:
+        return None
+    return response.text[:600000]
+
+
+def _host(url: str) -> str:
+    if not url:
+        return ""
+    if not url.startswith("http"):
+        url = "https://" + url
+    host = (urlparse(url).netloc or "").lower().split(":")[0]
+    return host[4:] if host.startswith("www.") else host
+
+
+def _stem(host: str) -> str:
+    """The host without its ending and without dots: what a name can sit in."""
+    labels = host.split(".")
+    return _fold("".join(labels[:-1])).replace("-", "")
+
+
+def is_directory(host: str) -> bool:
+    return any(word in host for word in DIRECTORIES)
+
+
+def name_tokens(name: str, city: Optional[str]) -> dict:
+    words = [w for w in re.findall(r"[a-z0-9]+", _fold(name)) if w not in LEGAL]
+    town = set(re.findall(r"[a-z0-9]+", _fold(city or "")))
+    own = [w for w in words if len(w) >= 4 and w not in GENERIC and w not in town]
+    return {"all": words, "own": own}
+
+
+def name_in_host(name: str, city: Optional[str], host: str) -> bool:
+    """Whether this address is spelled with this company's name."""
+    return bool(_host_match(name, city, host))
+
+
+def _host_match(name: str, city: Optional[str], host: str) -> str:
+    """"strong" when the address spells the name out, "weak" when it only
+    shares one short word with it. Malmi is a company and a part of Helsinki,
+    so one short word needs the town on the page as well."""
+    stem = _stem(host)
+    tokens = name_tokens(name, city)
+    if not stem or not tokens["all"]:
+        return ""
+    joined = "".join(tokens["all"])
+    if len(joined) >= 6 and joined in stem:
+        return "strong"
+    own = tokens["own"][:2]
+    if not own or not all(word in stem for word in own):
+        return ""
+    return "strong" if len(own) == 2 or len(own[0]) >= 7 else "weak"
+
+
+def _plain(html: str) -> str:
+    return re.sub(r"\s+", " ", unescape(contact_finder.TAGS.sub(" ", html)))
+
+
+def desk_addresses(html: str) -> List[str]:
+    """The general mailboxes printed on this page, in the order they appear."""
+    found = []
+    for raw in contact_finder.MAIL.findall(unescape(html)):
+        address = raw.strip(".,;:").lower()
+        local, _, domain = address.partition("@")
+        ending = domain.rsplit(".", 1)[-1]
+        if (not ending.isalpha() or ending in NOT_AN_ADDRESS
+                or not 2 <= len(ending) <= 10
+                or any(word in domain for word in NOT_A_MAILBOX)):
+            continue
+        if any(local.startswith(word) for word in DESK_STARTS) and address not in found:
+            found.append(address)
+    return found
+
+
+def registration_on(page: str, osm_id: str) -> bool:
+    kind, _, number = (osm_id or "").partition("/")
+    if not number or kind in ("node", "way", "relation"):
+        return False
+    digits = re.sub(r"\D", "", number)
+    if len(digits) < 7:
+        return False
+    return digits in re.sub(r"[\s.\-]", "", page)
+
+
+def check(lead: dict, answer: dict, crowd: Counter) -> dict:
+    """What can be confirmed for this lead. Fetches pages, writes nothing."""
+    out = {"website": None, "email": None, "why": []}
+    site = lead["website"]
+    home = None
+
+    claimed = (answer.get("website") or "").strip()
+    if not site and claimed:
+        host = _host(claimed)
+        if not host or "." not in host:
+            out["why"].append("no usable address")
+        elif is_directory(host):
+            out["why"].append("a directory: " + host)
+        else:
+            base = "https://" + _host(claimed)
+            home = _fetch(base) or _fetch("http://" + _host(claimed))
+            if home is None:
+                out["why"].append("site did not answer")
+            else:
+                page = _fold(_plain(home))
+                whole = " ".join(name_tokens(lead["name"], None)["all"])
+                town = _fold(lead["city"] or "")
+                match = _host_match(lead["name"], lead["city"], host)
+                if match == "strong" or (match == "weak" and town and town in page):
+                    reason = "name in the address"
+                elif registration_on(page, lead["osm_id"]):
+                    reason = "registration number on the page"
+                elif (len(whole) >= 6 and whole in page and town and town in page
+                      and crowd[host] <= 2):
+                    reason = "name and town on the page"
+                else:
+                    reason = None
+                if reason:
+                    site = base
+                    out["website"] = base
+                    out["why"].append("site: " + reason)
+                else:
+                    out["why"].append("site not recognisably theirs: " + host)
+
+    if not site:
+        return out
+
+    # The mailbox, from their own pages first.
+    try:
+        read = contact_finder.find(site)
+    except Exception:           # noqa: BLE001 - one odd site must not stop the block
+        read = {"mailboxes": []}
+    boxes = list(read.get("mailboxes") or [])
+    if not boxes:
+        home = home or _fetch(site if site.startswith("http") else "https://" + site)
+        if home:
+            boxes = desk_addresses(home)
+    if boxes:
+        out["email"] = boxes[0]
+        out["why"].append("mailbox on their site")
+        return out
+
+    # Then the address the model named, if it really stands where it said.
+    named = (answer.get("email") or "").strip().lower()
+    source = (answer.get("email_source") or "").strip()
+    if named and contact_finder.MAIL.fullmatch(named) and source.startswith("http"):
+        local, _, domain = named.partition("@")
+        theirs = (domain == _host(site) or domain.endswith("." + _host(site))
+                  or _host(site).endswith("." + domain)
+                  or _host(source) == _host(site))
+        desk = any(local.startswith(word) for word in DESK_STARTS)
+        if not desk:
+            out["why"].append("named address is a person's, not taken")
+        elif not theirs:
+            out["why"].append("named address is not on their domain")
+        else:
+            page = _fetch(source)
+            if page and named in unescape(page).lower():
+                out["email"] = named
+                out["why"].append("mailbox on the page the search named")
+            else:
+                out["why"].append("named address not found on its page")
+    return out
+
+
+def _crowd(session: Session) -> Counter:
+    """How many leads each host was named for. A site that is the answer for
+    many unrelated companies is a directory, whatever it calls itself."""
+    hosts = Counter()
+    for text in session.exec(
+            select(LeadWebSearch.answer).where(LeadWebSearch.answer != None)):  # noqa: E711
+        try:
+            hosts[_host((json.loads(text) or {}).get("website") or "")] += 1
+        except (ValueError, AttributeError, TypeError):
+            continue
+    hosts.pop("", None)
+    return hosts
+
+
+def _score_of(lead: Lead) -> int:
+    return _score({"website": lead.website, "email": lead.email,
+                   "phone": lead.phone, "street": lead.street,
+                   "matched_name": False, "matched_tag": True,
+                   "field_staff": lead.field_staff})
+
+
+def run_once(dry: bool = False) -> dict:
+    tally = Counter()
+    while True:
+        with Session(engine) as session:
+            crowd = _crowd(session)
+            waiting = session.exec(
+                select(LeadWebSearch)
+                .where(LeadWebSearch.verified_at == None)     # noqa: E711
+                .order_by(LeadWebSearch.asked_at).limit(BLOCK)).all()
+            work = []
+            for row in waiting:
+                lead = session.get(Lead, row.lead_id)
+                try:
+                    answer = json.loads(row.answer) if row.answer else {}
+                except ValueError:
+                    answer = {}
+                if lead is None:
+                    continue
+                work.append(({"id": lead.id, "name": lead.name, "city": lead.city,
+                              "website": lead.website, "osm_id": lead.osm_id,
+                              "email": lead.email},
+                             answer if isinstance(answer, dict) else {}))
+            orphans = [row.lead_id for row in waiting
+                       if row.lead_id not in {w[0]["id"] for w in work}]
+        if not work and not orphans:
+            return dict(tally)
+        with futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            results = list(pool.map(lambda pair: check(pair[0], pair[1], crowd), work))
+        with Session(engine) as session:
+            for lead_id in orphans:
+                row = session.get(LeadWebSearch, lead_id)
+                row.verified_at = datetime.utcnow()
+                row.outcome = "lead is gone"
+                session.add(row)
+            for (facts, _), found in zip(work, results):
+                row = session.get(LeadWebSearch, facts["id"])
+                lead = session.get(Lead, facts["id"])
+                kept = []
+                if found["website"] and not (lead.website or "").strip():
+                    lead.website = found["website"]
+                    kept.append("site")
+                    tally["site"] += 1
+                if found["email"] and not (lead.email or "").strip():
+                    lead.email = found["email"]
+                    kept.append("mail")
+                    tally["mail"] += 1
+                if kept:
+                    lead.score = _score_of(lead)
+                    session.add(lead)
+                tally["checked"] += 1
+                row.verified_at = datetime.utcnow()
+                row.outcome = ((" + ".join(kept) or "nothing") + " | "
+                               + "; ".join(found["why"]))[:300]
+                session.add(row)
+            if dry:
+                session.rollback()
+                return dict(tally)
+            session.commit()
+        print("  checked %5d | sites kept %4d | mailboxes kept %4d"
+              % (tally["checked"], tally["site"], tally["mail"]), flush=True)
+
+
+def _search_state() -> str:
+    with Session(engine) as session:
+        row = session.get(AppSetting, ORDER_KEY)
+        try:
+            return (json.loads(row.value) or {}).get("state", "") if row else ""
+        except ValueError:
+            return ""
+
+
+if __name__ == "__main__":
+    total = Counter()
+    watch = "--watch" in sys.argv
+    quiet = 0
+    while True:
+        done = run_once()
+        total.update(done)
+        if not watch:
+            break
+        # Three quiet rounds after the search stopped means nothing is coming.
+        quiet = quiet + 1 if (not done and _search_state() != "run") else 0
+        if quiet >= 3:
+            break
+        time.sleep(60)
+    print("DONE. checked %d | sites kept %d | mailboxes kept %d"
+          % (total["checked"], total["site"], total["mail"]), flush=True)

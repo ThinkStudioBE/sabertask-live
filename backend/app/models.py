@@ -360,6 +360,29 @@ class RegisterCompany(SQLModel, table=True):
     source: Optional[str] = None
 
 
+class LeadWebSearch(SQLModel, table=True):
+    """What one web search said about one lead, kept exactly as it came back.
+
+    The answer is a claim, not a fact: a model read some search results and
+    named a website and perhaps an address. Nothing in here is shown to
+    anybody. A separate check fetches the pages themselves, and only what it
+    finds standing on them is copied onto the lead. Keeping the raw answer
+    means a lead is paid for once, and the check can be redone for free.
+    """
+
+    lead_id: int = Field(primary_key=True)
+    asked_at: datetime = Field(default_factory=utcnow)
+    model: str = Field(default="")
+    answer: Optional[str] = None       # JSON: website, email, email_source
+    results: Optional[str] = None      # JSON: the urls the search returned
+    error: Optional[str] = None
+    searches: int = Field(default=0)
+    input_tokens: int = Field(default=0)
+    output_tokens: int = Field(default=0)
+    verified_at: Optional[datetime] = None
+    outcome: Optional[str] = None      # what the check kept, in a few words
+
+
 class AppSetting(SQLModel, table=True):
     """Settings somebody edited, kept in the database rather than in a file.
 

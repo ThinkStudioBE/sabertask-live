@@ -266,7 +266,7 @@ def find_contact(company_id: int, session: Session = Depends(get_session),
         # properly. Only the ones still marked as an estimate: seats somebody
         # typed in by hand are theirs, and a sentence on a website does not
         # get to overrule them.
-        counted = config.seats_for(staff)
+        counted = config.seats_for(staff, company.segment)
         if counted:
             for deal in session.exec(
                     select(Deal).where(Deal.company_id == company_id)).all():
@@ -274,7 +274,8 @@ def find_contact(company_id: int, session: Session = Depends(get_session),
                     deal.worker_seats = counted["worker"]
                     deal.planner_seats = counted["planner"]
                     deal.admin_seats = counted["admin"]
-                    deal.seats_estimated = False
+                    deal.seats_estimated = not config.seats_counted(
+                        staff, company.segment)
                     session.add(deal)
 
     added = []
