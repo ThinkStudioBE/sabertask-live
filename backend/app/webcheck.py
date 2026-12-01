@@ -33,7 +33,7 @@ from sqlmodel import Session, select
 
 from . import contact_finder
 from .db import engine
-from .leadfinder import _score
+from .leadfinder import SECTOR_WORDS, _score
 from .models import AppSetting, Lead, LeadWebSearch
 from .webfinder import ORDER_KEY
 
@@ -368,9 +368,16 @@ def _crowd(session: Session) -> Counter:
 
 
 def _score_of(lead: Lead) -> int:
+    """The same points the search gives, so a lead that gains a mailbox here
+    ends up where it would have if it had arrived with one. Whether the name
+    carries an industry word is read off the name again; that it is filed
+    under its industry is what put it on the list."""
+    name = (lead.name or "").lower()
     return _score({"website": lead.website, "email": lead.email,
                    "phone": lead.phone, "street": lead.street,
-                   "matched_name": False, "matched_tag": True,
+                   "matched_name": any(word.strip() in name for word in
+                                       SECTOR_WORDS.get(lead.segment, [])),
+                   "matched_tag": True,
                    "field_staff": lead.field_staff})
 
 
