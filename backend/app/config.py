@@ -661,6 +661,23 @@ ADMIN_EMAILS = [a.strip().lower()
                                    "hello@think-studio.com").split(",")
                 if a.strip()]
 
+# The people who built and run the installation, not the people who sell
+# from it. Their account works everywhere, but it is not on the floor: not in
+# the reports, not in the owner lists, not on the region strip, and no lead is
+# ever routed to it. Only the Team screen in Settings shows it, because that is
+# where accounts are managed. By default the same address as ADMIN_EMAILS.
+STAFF_EMAILS = [a.strip().lower()
+                for a in os.getenv("STAFF_EMAILS",
+                                   ",".join(ADMIN_EMAILS)).split(",")
+                if a.strip()]
+
+
+def on_the_floor(user) -> bool:
+    """An active account of somebody who sells, as opposed to the builders'."""
+    return bool(user is not None and user.active
+                and (user.email or "").strip().lower() not in STAFF_EMAILS)
+
+
 # ------------------------------------------------------- invitations, mail ---
 # Outgoing mail goes over Resend's HTTPS API, one key, no SMTP: Render's free
 # plan blocks outbound 587, so SMTP never works from there.

@@ -67,7 +67,7 @@ def for_user(session: Session, user: User) -> List[dict]:
                        "the invitation mail.",
             })
 
-        people = [u for u in session.exec(select(User)).all() if u.active]
+        people = [u for u in session.exec(select(User)).all() if config.on_the_floor(u)]
         covered = {code for u in people for code in rep_regions(u)}
         open_countries = [settings_store.country_label(code, code)
                           for code in settings_store.country_codes()

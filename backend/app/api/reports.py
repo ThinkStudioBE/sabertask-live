@@ -19,7 +19,8 @@ router = APIRouter(prefix="/api", tags=["reports"])
 def reports(session: Session = Depends(get_session), user: User = Depends(current_user)):
     deals = session.exec(select(Deal)).all()
     companies = {c.id: c for c in session.exec(select(Company)).all()}
-    users = session.exec(select(User).where(User.active == True)).all()  # noqa: E712
+    users = [u for u in session.exec(select(User).where(User.active == True)).all()  # noqa: E712
+             if config.on_the_floor(u)]
     events = session.exec(select(StageEvent)).all()
     clients = session.exec(select(Client)).all()
 

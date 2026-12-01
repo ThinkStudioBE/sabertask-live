@@ -45,7 +45,8 @@ def owner_for(session: Session, country: Optional[str],
     real answer: it means the caller keeps whoever is adding the lead, which is
     better than silently handing it to a stranger.
     """
-    reps = session.exec(select(User).where(User.active == True)).all()  # noqa: E712
+    reps = [u for u in session.exec(select(User).where(User.active == True)).all()  # noqa: E712
+            if config.on_the_floor(u)]
     reps.sort(key=lambda rep: rep.id or 0)
     code = (country or "").strip().upper()
 
@@ -80,7 +81,7 @@ def region_desk(session: Session):
     from . import settings_store
     from .serializers import user_dict
 
-    reps = [rep for rep in session.exec(select(User)).all() if rep.active]
+    reps = [rep for rep in session.exec(select(User)).all() if config.on_the_floor(rep)]
     reps.sort(key=lambda rep: rep.id or 0)
     desk = []
     place = {code: index for index, code in enumerate(config.REGION_ORDER)}
@@ -102,7 +103,8 @@ def region_desk(session: Session):
 def segment_desk(session: Session):
     """[{segment, label, short, color, owner}] - the industry-to-rep map, still
     used by the team screen to show which industries sit on whose desk."""
-    reps = session.exec(select(User).where(User.active == True)).all()  # noqa: E712
+    reps = [u for u in session.exec(select(User).where(User.active == True)).all()  # noqa: E712
+            if config.on_the_floor(u)]
     owner_by_segment = {}
     for rep in reps:
         for key in rep_segments(rep):

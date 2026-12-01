@@ -15,7 +15,10 @@ router = APIRouter(prefix="/api", tags=["meta"])
 
 @router.get("/meta")
 def meta(session: Session = Depends(get_session), user: User = Depends(current_user)):
-    team = session.exec(select(User).where(User.active == True)).all()  # noqa: E712
+    # The floor: the people who sell. The builders' account is left out of
+    # every list a rep picks from; it is managed on the Team screen only.
+    team = [u for u in session.exec(select(User).where(User.active == True)).all()  # noqa: E712
+            if config.on_the_floor(u)]
     _hubspot_status = hubspot.status()
     return {
         "app": {
