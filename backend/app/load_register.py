@@ -22,18 +22,24 @@ from .db import engine, init_db
 from .models import RegisterCompany
 
 BATCH = 2000
-FIELDS = ("reg_id", "name", "nace", "segment", "zipcode", "city", "street",
-          "email", "phone", "website")
+FIELDS = ("reg_id", "name", "nace", "segment", "zipcode", "city", "region",
+          "street", "email", "phone", "website")
 
 
 def _rows(path: str, country: str, source: str) -> List[RegisterCompany]:
     out = []
     with open(path, encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
+            # A file can hold more than one country (North America's does);
+            # only the rows of the country being loaded are taken.
+            if row.get("country") and row["country"].strip().upper() != country:
+                continue
             name = (row.get("name") or "").strip()
             reg_id = (row.get("reg_id") or "").strip()
             if not name or not reg_id:
                 continue
+            # A column the file does not have is simply empty: Belgium's
+            # extract has no region, North America's has no activity code.
             values = {key: ((row.get(key) or "").strip() or None) for key in FIELDS}
             values["reg_id"] = reg_id
             values["name"] = name[:300]

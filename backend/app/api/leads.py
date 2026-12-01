@@ -350,6 +350,18 @@ def add_to_pipeline(lead_id: int, session: Session = Depends(get_session),
             "owner": owner.name if owner else None, "preparing": preparing}
 
 
+def _found_in(lead: Lead) -> str:
+    """Where a lead came from, in the words the company record keeps."""
+    kind = (lead.osm_id or "").split("/", 1)[0]
+    return {
+        "kbo": "Found in the Belgian register (KBO)",
+        "brreg": "Found in the Norwegian register",
+        "prh": "Found in the Finnish register",
+        "cvr": "Found in the Danish register",
+        "ovt": "Found in Overture Maps (open data, CDLA-Permissive-2.0)",
+    }.get(kind, "Found on OpenStreetMap")
+
+
 def _push(session: Session, lead: Lead, user: User,
           defer: bool = False) -> Optional[User]:
     """The work of turning one lead into a company and a deal.
@@ -369,7 +381,7 @@ def _push(session: Session, lead: Lead, user: User,
             # derived every time, so it can be corrected on the record when the
             # country is right and the language is not.
             language=config.language_for(lead.country, lead.city),
-            notes="Found on OpenStreetMap: " + " ".join(
+            notes=_found_in(lead) + ": " + " ".join(
                 part for part in [lead.street, lead.city] if part),
         )
         session.add(company)

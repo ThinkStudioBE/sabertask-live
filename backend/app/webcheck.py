@@ -290,7 +290,7 @@ def belongs(address: str, site: str, name: str, city: Optional[str]) -> bool:
 
 def registration_on(page: str, osm_id: str) -> bool:
     kind, _, number = (osm_id or "").partition("/")
-    if not number or kind in ("node", "way", "relation"):
+    if not number or kind in ("node", "way", "relation", "ovt"):
         return False
     digits = re.sub(r"\D", "", number)
     if len(digits) < 7:

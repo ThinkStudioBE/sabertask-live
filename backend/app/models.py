@@ -376,6 +376,10 @@ class RegisterCompany(SQLModel, table=True):
     segment: str = Field(default="facility", index=True)
     zipcode: Optional[str] = None
     city: Optional[str] = Field(default=None, index=True)
+    # The state or province, as its postal code (TX, ON). Only North America
+    # needs it: a search there is asked per state, and a city name alone does
+    # not say which of the fifty Springfields it is.
+    region: Optional[str] = None
     street: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None

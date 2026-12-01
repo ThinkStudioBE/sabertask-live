@@ -117,6 +117,8 @@ REGISTER_NAMES = {
     "FI": "PRH / YTJ",
     "DK": "CVR",
     "BE": "KBO",
+    "US": "Overture Maps",
+    "CA": "Overture Maps",
 }
 
 
@@ -472,6 +474,147 @@ def _belgium(segments: List[str], cities: List[str], cap: int) -> List[dict]:
     } for row in rows]
 
 
+# ------------------------------------------------------------- North America ---
+#
+# Neither country has a business register anybody can search: the US registers
+# companies per state, in fifty different systems, and Canada per province. And
+# the open map holds few of these companies, because a cleaning contractor has
+# no shopfront for anybody to draw. A night of asking the map state by state
+# found 524 companies in two countries, then the map stopped answering at all.
+#
+# What does hold them is Overture Maps: the places that Meta, Microsoft,
+# Foursquare and others publish together as open data, under CDLA-Permissive-2.0
+# and Apache-2.0. A business listing there is the one the business keeps itself,
+# so it carries a website and a phone number far more often than the map does.
+# It is a download, like Belgium's register, so it is loaded once into the same
+# table and searched there (`load_register`, prepared by `overture_extract`).
+
+US_STATES = {
+    "Alabama": "AL", "Alaska": "AK", "Arizona": "AZ", "Arkansas": "AR",
+    "California": "CA", "Colorado": "CO", "Connecticut": "CT", "Delaware": "DE",
+    "District of Columbia": "DC", "Florida": "FL", "Georgia": "GA",
+    "Hawaii": "HI", "Idaho": "ID", "Illinois": "IL", "Indiana": "IN",
+    "Iowa": "IA", "Kansas": "KS", "Kentucky": "KY", "Louisiana": "LA",
+    "Maine": "ME", "Maryland": "MD", "Massachusetts": "MA", "Michigan": "MI",
+    "Minnesota": "MN", "Mississippi": "MS", "Missouri": "MO", "Montana": "MT",
+    "Nebraska": "NE", "Nevada": "NV", "New Hampshire": "NH",
+    "New Jersey": "NJ", "New Mexico": "NM", "New York": "NY",
+    "North Carolina": "NC", "North Dakota": "ND", "Ohio": "OH",
+    "Oklahoma": "OK", "Oregon": "OR", "Pennsylvania": "PA",
+    "Rhode Island": "RI", "South Carolina": "SC", "South Dakota": "SD",
+    "Tennessee": "TN", "Texas": "TX", "Utah": "UT", "Vermont": "VT",
+    "Virginia": "VA", "Washington": "WA", "West Virginia": "WV",
+    "Wisconsin": "WI", "Wyoming": "WY",
+}
+CA_PROVINCES = {
+    "Alberta": "AB", "British Columbia": "BC", "Manitoba": "MB",
+    "New Brunswick": "NB", "Newfoundland and Labrador": "NL",
+    "Northwest Territories": "NT", "Nova Scotia": "NS", "Nunavut": "NU",
+    "Ontario": "ON", "Prince Edward Island": "PE", "Quebec": "QC",
+    "Québec": "QC", "Saskatchewan": "SK", "Yukon": "YT",
+}
+# The Overture categories that are these industries. Municipal is not among
+# them: a town hall is not a listing, and those searches stay on the map.
+OVERTURE_SEGMENTS = {
+    "janitorial_service": "cleaning", "office_cleaning": "cleaning",
+    "commercial_cleaning": "cleaning", "cleaning_service": "cleaning",
+    "b2b_cleaning_and_waste_management": "cleaning",
+    "industrial_cleaning_service": "cleaning", "home_cleaning": "cleaning",
+    "carpet_cleaning": "cleaning", "air_duct_cleaning_service": "cleaning",
+    "damage_restoration": "cleaning",
+    "window_washing": "window", "pressure_washing": "window",
+    "gutter_service": "window",
+    "landscaping": "landscaping", "lawn_service": "landscaping",
+    "gardener": "landscaping", "tree_service": "landscaping",
+    "irrigation_service": "landscaping",
+    "property_management": "facility", "facility_management": "facility",
+    "building_maintenance": "facility",
+    "snow_removal_service": "winter",
+}
+# Within an industry, the listings that are a company working for other
+# companies come before the ones that clean houses or mow one lawn: the first
+# kind runs crews on contracts, which is who Sabertask sells to.
+OVERTURE_HOUSEHOLD = ("home_cleaning", "gardener", "carpet_cleaning")
+
+
+def region_code(country: str, place: str) -> Optional[str]:
+    """TX for "Texas" or "TX", ON for "Ontario"; None for a city."""
+    table = US_STATES if country == "US" else CA_PROVINCES if country == "CA" else {}
+    wanted = (place or "").strip().lower()
+    for name, short in table.items():
+        if wanted in (name.lower(), short.lower()):
+            return short
+    return None
+
+
+def _north_america(code: str):
+    def adapter(segments: List[str], cities: List[str], cap: int) -> List[dict]:
+        from sqlalchemy import case, func
+        from sqlmodel import Session, or_, select
+
+        from .db import engine
+        from .models import RegisterCompany
+
+        covered = set(OVERTURE_SEGMENTS.values())
+        wanted = [s for s in segments if s in covered]
+        if segments and not wanted:
+            # Only municipal was asked for, which this source does not hold.
+            # Not an empty answer: the map gets the question instead.
+            raise RegisterFailed("Overture holds no " + ", ".join(segments))
+        wanted = wanted or sorted(covered)
+
+        with Session(engine) as session:
+            query = select(RegisterCompany).where(
+                RegisterCompany.country == code,
+                RegisterCompany.segment.in_(wanted),
+            )
+            if cities:
+                clauses = []
+                for place in cities:
+                    if not place.strip():
+                        continue
+                    short = region_code(code, place)
+                    if short:
+                        clauses.append(RegisterCompany.region == short)
+                    else:
+                        clauses.append(func.lower(RegisterCompany.city)
+                                       == place.strip().lower())
+                if clauses:
+                    query = query.where(or_(*clauses))
+            query = query.order_by(
+                case((RegisterCompany.email.is_(None), 1), else_=0),
+                case((RegisterCompany.website.is_(None), 1), else_=0),
+                case((RegisterCompany.nace.in_(OVERTURE_HOUSEHOLD), 1), else_=0),
+                case((RegisterCompany.phone.is_(None), 1), else_=0),
+                # Then by Overture's own id, which is random: by name, a
+                # country-wide search would hand back two hundred and fifty
+                # companies whose names begin with a digit or an A.
+                RegisterCompany.reg_id,
+            ).limit(cap)
+            rows = session.exec(query).all()
+
+            if not rows:
+                loaded = session.exec(
+                    select(func.count()).select_from(RegisterCompany)
+                    .where(RegisterCompany.country == code)).one()
+                if not loaded:
+                    raise RegisterFailed("the " + code + " listings are not loaded")
+
+        return [{
+            "source_id": "ovt/" + row.reg_id,
+            "name": row.name,
+            "segment": row.segment,
+            "country": code,
+            "city": row.city or None,
+            "street": row.street or None,
+            "website": row.website or None,
+            "phone": row.phone or None,
+            "email": row.email or None,
+            "field_staff": None,
+        } for row in rows]
+    return adapter
+
+
 # ------------------------------------------------------------------- Denmark ---
 #
 # CVR's system interface: Erhvervsstyrelsen's own Elasticsearch, documented at
@@ -788,6 +931,8 @@ ADAPTERS = {
     "FI": _finland,
     "DK": _denmark,
     "BE": _belgium,
+    "US": _north_america("US"),
+    "CA": _north_america("CA"),
 }
 
 # An adapter that needs credentials only counts as present once it has them.

@@ -159,7 +159,7 @@ def _facts(lead: dict) -> str:
     # A register lead carries its registration number, which a company's own
     # site often prints in the footer and a namesake's never does.
     kind, _, number = (lead["osm_id"] or "").partition("/")
-    if number and kind not in ("node", "way", "relation"):
+    if number and kind not in ("node", "way", "relation", "ovt"):
         lines.append("Registration number: " + number)
     if lead["website"]:
         lines.append("Website already known: " + lead["website"]
