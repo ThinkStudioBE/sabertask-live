@@ -37,8 +37,8 @@ from .leadfinder import _score
 from .models import AppSetting, Lead, LeadWebSearch
 from .webfinder import ORDER_KEY
 
-WORKERS = 8
-BLOCK = 40
+WORKERS = 32
+BLOCK = 128
 TIMEOUT = 6.0
 PER_LEAD = 60.0         # seconds one lead may take before it is left alone
 AGENT = contact_finder.AGENT
@@ -134,6 +134,24 @@ def _fetch(url: str) -> Optional[str]:
     return response.text[:600000]
 
 
+CF_MAIL = re.compile(r'data-cfemail="([0-9a-fA-F]{6,})"')
+
+
+def _readable(html: str) -> str:
+    """The page with its hidden addresses written out. A common shield against
+    harvesters stores the address as hex, the first byte being the key; the
+    browser decodes it for every visitor, so it is as published as plain text."""
+    def decode(match):
+        raw = match.group(1)
+        try:
+            key = int(raw[:2], 16)
+            return '>' + "".join(chr(int(raw[i:i + 2], 16) ^ key)
+                                 for i in range(2, len(raw) - 1, 2)) + '<'
+        except ValueError:
+            return match.group(0)
+    return unescape(CF_MAIL.sub(decode, html))
+
+
 def _host(url: str) -> str:
     if not url:
         return ""
@@ -191,7 +209,7 @@ def _plain(html: str) -> str:
 def desk_addresses(html: str) -> List[str]:
     """The general mailboxes printed on this page, in the order they appear."""
     found = []
-    for raw in contact_finder.MAIL.findall(unescape(html)):
+    for raw in contact_finder.MAIL.findall(_readable(html)):
         address = raw.strip(".,;:").lower()
         local, _, domain = address.partition("@")
         ending = domain.rsplit(".", 1)[-1]
@@ -327,7 +345,7 @@ def check(lead: dict, answer: dict, crowd: Counter) -> dict:
             out["why"].append("named address is not on their domain")
         else:
             page = _fetch(source)
-            if page and named in unescape(page).lower():
+            if page and named in _readable(page).lower():
                 out["email"] = named
                 out["why"].append("mailbox on the page the search named")
             else:
