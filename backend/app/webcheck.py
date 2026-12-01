@@ -40,6 +40,7 @@ from .webfinder import ORDER_KEY
 WORKERS = 8
 BLOCK = 40
 TIMEOUT = 6.0
+PER_LEAD = 60.0         # seconds one lead may take before it is left alone
 AGENT = contact_finder.AGENT
 
 # Places that list companies rather than being one. The list is a first
@@ -91,8 +92,23 @@ DESK_STARTS = contact_finder.DESK_LOCAL + (
     "general", "kontor", "resepsjon", "reception", "team", "welcome",
     "welkom", "desk", "front", "bestuur", "stadhuis", "raadhus", "radhus")
 NOT_AN_ADDRESS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "css", "js")
+# Addresses a site builder leaves in its template, and the builders' own.
 NOT_A_MAILBOX = ("sentry.", "wixpress.", "example.", "domain.", "email.com",
-                 "yourdomain", "godaddy.", "wix.com", "squarespace.")
+                 "yourdomain", "godaddy.", "wix.com", "squarespace.",
+                 "mysite.", "yoursite.", "website.com", "company.com",
+                 "sitename.", "test.com", "mail.com", "yourcompany.",
+                 "wordpress.", "shopify.", "webnode.", "jimdo.", "one.com")
+# Where a small company has its mail when it does not run its own.
+FREE_MAIL = ("gmail.", "googlemail.", "hotmail.", "outlook.", "live.", "msn.",
+             "yahoo.", "icloud.", "me.com", "aol.", "proton", "gmx.",
+             "telenet.be", "skynet.be", "proximus.be", "scarlet.be",
+             "ziggo.nl", "kpnmail.nl", "planet.nl", "home.nl", "xs4all.nl",
+             "hetnet.nl", "online.no", "getmail.no", "broadpark.no",
+             "telia.", "comhem.se", "bredband", "mail.dk", "stofanet.dk",
+             "elisanet.fi", "kolumbus.fi", "luukku.com", "pp.inet.fi",
+             "rogers.com", "shaw.ca", "telus.net", "bell.net", "sympatico.ca",
+             "videotron.ca", "comcast.net", "verizon.net", "att.net",
+             "sbcglobal.net", "bellsouth.net", "cox.net", "charter.net")
 
 
 def _fold(text: str) -> str:
@@ -160,10 +176,12 @@ def _host_match(name: str, city: Optional[str], host: str) -> str:
     joined = "".join(tokens["all"])
     if len(joined) >= 6 and joined in stem:
         return "strong"
-    own = tokens["own"][:2]
-    if not own or not all(word in stem for word in own):
+    own = tokens["own"]
+    if not own or own[0] not in stem:
         return ""
-    return "strong" if len(own) == 2 or len(own[0]) >= 7 else "weak"
+    if len(own[0]) >= 7 or (len(own) > 1 and own[1] in stem):
+        return "strong"
+    return "weak"
 
 
 def _plain(html: str) -> str:
@@ -205,6 +223,26 @@ def is_general(local: str, name: str, city: Optional[str]) -> bool:
         return True
     town = re.sub(r"[^a-z0-9]", "", _fold(city or ""))
     return bool(town) and len(town) >= 4 and bare == town
+
+
+def belongs(address: str, site: str, name: str, city: Optional[str]) -> bool:
+    """Whether a mailbox printed on a company's site is the company's.
+
+    A footer carries the web agency's address as often as the owner's, and a
+    template carries the builder's. So the part after the @ has to be the
+    site's own domain, or spell the company's name, or be a free mailbox,
+    which is where a three-man firm has its mail.
+    """
+    domain = address.partition("@")[2].lower()
+    if not domain or any(word in domain for word in NOT_A_MAILBOX):
+        return False
+    host = _host(site)
+    if host and (domain == host or domain.endswith("." + host)
+                 or host.endswith("." + domain)):
+        return True
+    if any(domain.startswith(word) or ("." + word) in domain for word in FREE_MAIL):
+        return True
+    return bool(_host_match(name, city, domain))
 
 
 def registration_on(page: str, osm_id: str) -> bool:
@@ -269,6 +307,8 @@ def check(lead: dict, answer: dict, crowd: Counter) -> dict:
         home = home or _fetch(site if site.startswith("http") else "https://" + site)
         if home:
             boxes = desk_addresses(home)
+    boxes = [box for box in boxes
+             if belongs(box, site, lead["name"], lead["city"])]
     if boxes:
         out["email"] = boxes[0]
         out["why"].append("mailbox on their site")
@@ -279,9 +319,7 @@ def check(lead: dict, answer: dict, crowd: Counter) -> dict:
     source = (answer.get("email_source") or "").strip()
     if named and contact_finder.MAIL.fullmatch(named) and source.startswith("http"):
         local, _, domain = named.partition("@")
-        theirs = (domain == _host(site) or domain.endswith("." + _host(site))
-                  or _host(site).endswith("." + domain)
-                  or _host(source) == _host(site))
+        theirs = belongs(named, site, lead["name"], lead["city"])
         desk = is_general(local, lead["name"], lead["city"])
         if not desk:
             out["why"].append("named address is a person's, not taken")
@@ -344,8 +382,19 @@ def run_once(dry: bool = False) -> dict:
                        if row.lead_id not in {w[0]["id"] for w in work}]
         if not work and not orphans:
             return dict(tally)
-        with futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            results = list(pool.map(lambda pair: check(pair[0], pair[1], crowd), work))
+        # A server that sends a byte a second never trips a read timeout, and
+        # one such page held a whole night's run. Each lead gets a minute; a
+        # lead that takes longer is left unconfirmed and the thread abandoned.
+        pool = futures.ThreadPoolExecutor(max_workers=WORKERS)
+        jobs = [pool.submit(check, lead, answer, crowd) for lead, answer in work]
+        results = []
+        for job in jobs:
+            try:
+                results.append(job.result(timeout=PER_LEAD))
+            except Exception as error:      # noqa: BLE001 - includes the timeout
+                results.append({"website": None, "email": None,
+                                "why": ["gave up: " + type(error).__name__]})
+        pool.shutdown(wait=False)
         with Session(engine) as session:
             for lead_id in orphans:
                 row = session.get(LeadWebSearch, lead_id)
