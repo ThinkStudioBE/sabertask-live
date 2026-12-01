@@ -280,7 +280,40 @@ table.list th.col-where, table.list td.col-where { max-width: 170px; }
 table.list th.col-staff, table.list td.col-staff { width: 86px; }
 table.list th.col-contact, table.list td.col-contact { max-width: 230px; }
 table.list td.col-contact .co-sub { word-break: break-word; }
-table.list th.col-fit, table.list td.col-fit { width: 56px; }
+table.list th.col-fit, table.list td.col-fit { width: 74px; }
+table.list th.col-fit { white-space: nowrap; }
+
+/* The small "i" beside a column title, and the panel it opens. */
+.info-dot {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; margin-left: 5px; padding: 0;
+  border: 1px solid var(--line); border-radius: 50%; background: #fff;
+  color: var(--muted); font: 600 10px/1 Georgia, serif; font-style: italic;
+  text-transform: none; letter-spacing: 0; cursor: pointer;
+  vertical-align: middle; position: relative; top: -1px;
+}
+.info-dot:hover, .info-dot:focus-visible {
+  border-color: var(--brand); color: var(--brand); outline: none;
+  box-shadow: 0 0 0 3px var(--brand-50);
+}
+.info-pop {
+  position: fixed; z-index: 400; background: #fff; color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow-lg); padding: 14px 16px; overflow: auto;
+  font: 400 12.5px/1.45 Inter, sans-serif; text-align: left;
+}
+.info-pop h4 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; }
+.info-pop p { margin: 0 0 10px; color: var(--muted); }
+.info-pop p.foot { margin: 10px 0 0; }
+.info-pop table { width: 100%; border-collapse: collapse; }
+.info-pop td { padding: 4px 0; border-top: 1px solid var(--line-soft); vertical-align: top; }
+.info-pop td:last-child {
+  text-align: right; white-space: nowrap; padding-left: 14px;
+  font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.info-pop tr.sub td { border-top: 0; padding: 2px 0; color: var(--muted); }
+.info-pop tr.sub td:first-child { padding-left: 14px; }
+.info-pop tr.sub td:last-child { color: var(--text); }
 
 /* The two buttons on a lead are the whole point of that table: judging a row
    is the only thing anybody does there. On a narrow window the table is wider

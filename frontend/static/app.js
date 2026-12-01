@@ -1035,7 +1035,9 @@ function viewLeads() {
     + '<th class="hide-sm col-where">Where</th>'
     + '<th class="hide-sm col-staff">Staff</th>'
     + '<th class="hide-sm col-contact">Contact</th>'
-    + '<th class="num col-fit">Fit</th><th class="act-col"></th></tr></thead><tbody>';
+    + '<th class="num col-fit">Fit<button type="button" class="info-dot" '
+    + 'aria-label="How the fit score is built" title="How the fit score is built">i</button>'
+    + '</th><th class="act-col"></th></tr></thead><tbody>';
   data.rows.forEach(function (row) {
     html += '<tr>'
       + '<td><div class="seg-cell"><div class="seg-stripe" style="background:'
@@ -2506,3 +2508,82 @@ api('/api/meta').then(function (meta) {
       + esc(error.message) + '</div></div>';
   }
 });
+
+
+// ------------------------------------------------- the fit score, explained ---
+// The number decides which leads a rep sees first, so the people looking at it
+// are owed how it is made. These are the same points `leadfinder._score` adds
+// up on the server; change one and change the other.
+var FIT_INFO = '<h4>How the fit score is built</h4>'
+  + '<p>A score out of 100, added up from what is known about a company before '
+  + 'anybody has spoken to them. No person and no model judges a lead: the same '
+  + 'facts always give the same score.</p>'
+  + '<table>'
+  + '<tr><td>Every lead starts at</td><td>10</td></tr>'
+  + '<tr><td>Listed under this industry on the map or in the business register</td><td>+10</td></tr>'
+  + '<tr><td>An industry word in the company name</td><td>+12</td></tr>'
+  + '<tr><td>Has a website</td><td>+20</td></tr>'
+  + '<tr><td>Has a mail address</td><td>+12</td></tr>'
+  + '<tr><td>Has a phone number</td><td>+8</td></tr>'
+  + '<tr><td>Has a street address</td><td>+8</td></tr>'
+  + '<tr><td>Team size</td><td></td></tr>'
+  + '<tr class="sub"><td>10 to 60 people</td><td>+30</td></tr>'
+  + '<tr class="sub"><td>61 to 200</td><td>+24</td></tr>'
+  + '<tr class="sub"><td>201 to 1,000</td><td>+20</td></tr>'
+  + '<tr class="sub"><td>over 1,000</td><td>+16</td></tr>'
+  + '<tr class="sub"><td>under 10</td><td>+12</td></tr>'
+  + '<tr class="sub"><td>not known</td><td>+5</td></tr>'
+  + '</table>'
+  + '<p class="foot">Team size scores highest in the band where Sabertask\'s own '
+  + 'best clients sit. The total stops at 100.</p>';
+
+function closeInfo() {
+  var open = document.querySelector('.info-pop');
+  if (open) open.remove();
+}
+
+document.addEventListener('click', function (event) {
+  var dot = event.target.closest('.info-dot');
+  var open = document.querySelector('.info-pop');
+  if (!dot) {
+    if (open && !event.target.closest('.info-pop')) closeInfo();
+    return;
+  }
+  if (open) { closeInfo(); return; }
+  var pop = document.createElement('div');
+  pop.className = 'info-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', 'How the fit score is built');
+  pop.innerHTML = FIT_INFO;
+  document.body.appendChild(pop);
+  // Fixed to the window and not to the table: the list clips whatever hangs
+  // out of it, and a panel cut off at the table's edge explains nothing.
+  var box = dot.getBoundingClientRect();
+  var width = Math.min(330, window.innerWidth - 24);
+  pop.style.width = width + 'px';
+  pop.style.left = Math.min(Math.max(12, box.right - width),
+                            window.innerWidth - width - 12) + 'px';
+  // Below the title when it fits there, above it when the list sits low on
+  // the page, and scrolling inside itself only when neither side has room.
+  var tall = pop.offsetHeight;
+  var below = window.innerHeight - box.bottom - 20;
+  var above = box.top - 20;
+  if (tall <= below || below >= above) {
+    pop.style.top = (box.bottom + 8) + 'px';
+    pop.style.maxHeight = Math.max(160, below) + 'px';
+  } else {
+    pop.style.maxHeight = Math.max(160, above) + 'px';
+    pop.style.top = Math.max(12, box.top - 8 - Math.min(tall, above)) + 'px';
+  }
+});
+
+document.addEventListener('keydown', function (event) {
+  if (event.key === 'Escape') closeInfo();
+});
+window.addEventListener('resize', closeInfo);
+window.addEventListener('scroll', function (event) {
+  // Scrolling inside the panel itself is reading it, not leaving it.
+  if (event.target && event.target.classList
+      && event.target.classList.contains('info-pop')) return;
+  closeInfo();
+}, true);
