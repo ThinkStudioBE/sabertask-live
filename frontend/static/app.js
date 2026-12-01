@@ -249,28 +249,28 @@ function renderRail() {
 
 /* The desk strip: which industry sits on whose desk. Clicking one filters
    every view to that industry. */
+/* The strip in the chrome: whose patch each country is.
+
+   It used to be the industry desks, one rep per industry, which is not how
+   this floor is cut. A regional manager covers a country and everything in it,
+   so that is what sits here, and clicking one filters the screen to that
+   country. A country nobody covers says so, because its leads land on whoever
+   adds them rather than on a desk. */
 function renderDesk() {
   if (!state.meta) return;
-  var counts = {};
-  var source = (state.data.deals && state.data.deals.by_segment)
-    || (state.data.companies && state.data.companies.by_segment) || [];
-  source.forEach(function (row) { counts[row.segment] = row.count; });
-
-  var html = '<span class="desk-label">Industry desks</span>';
-  state.meta.segment_desk.forEach(function (row) {
-    var on = state.segments.indexOf(row.segment) >= 0;
-    var count = counts[row.segment];
-    var seg = (state.meta.segments || []).filter(function (x) { return x.key === row.segment; })[0];
-    html += '<button class="desk-pill' + (on ? ' on' : '') + '" data-seg="' + row.segment + '"'
-      + (seg && seg.profile ? ' title="' + esc(seg.label + ' \u2014 ' + seg.profile) + '"' : '') + '>'
-      + '<span class="dot" style="background:' + row.color + '"></span>'
-      + '<span class="seg">' + esc(row.short) + '</span>'
-      + '<span class="rep">' + esc(row.owner ? row.owner.name.split(' ')[0] : 'unassigned') + '</span>'
-      + (count !== undefined ? '<span class="n">' + count + '</span>' : '')
+  var html = '<span class="desk-label">Regions</span>';
+  (state.meta.region_desk || []).forEach(function (row) {
+    var on = state.country === row.code;
+    html += '<button class="desk-pill' + (on ? ' on' : '') + '" data-region="'
+      + esc(row.code) + '" title="' + esc(row.label) + '">'
+      + '<span class="seg">' + esc(row.flag) + ' ' + esc(row.label) + '</span>'
+      + '<span class="rep">'
+      + esc(row.owner ? row.owner.name.split(' ')[0] : 'nobody') + '</span>'
+      + (row.people > 1 ? '<span class="n">' + row.people + '</span>' : '')
       + '</button>';
   });
-  if (state.segments.length) {
-    html += '<button class="btn ghost sm" data-seg="">Clear</button>';
+  if (state.country) {
+    html += '<button class="btn ghost sm" data-region="">Clear</button>';
   }
   document.getElementById('desk').innerHTML = html;
 }
@@ -590,9 +590,9 @@ function teamPanel() {
 
   var html = '<div class="panel" style="margin-bottom:14px">'
     + '<h3 style="margin:0 0 4px">Team</h3>'
-    + '<div class="co-sub" style="margin-bottom:14px">Every industry belongs to '
-    + 'exactly one person: a new lead goes straight to whoever owns its '
-    + 'industry. '
+    + '<div class="co-sub" style="margin-bottom:14px">A new lead goes to '
+    + 'whoever covers its country. Two people on one country is fine: their '
+    + 'industries settle which of them takes it. '
     + (canEdit
         ? 'Invited colleagues pick their own password, so you never have to '
           + 'hand one out.'
@@ -600,9 +600,9 @@ function teamPanel() {
     + '</div>';
 
   if (data.orphans && data.orphans.length) {
-    html += '<div class="hs-warn" style="margin:0 0 12px">Nobody owns '
+    html += '<div class="hs-warn" style="margin:0 0 12px">Nobody covers '
       + data.orphans.map(esc).join(', ')
-      + '. Leads in those industries arrive unassigned.</div>';
+      + '. A lead found there lands on whoever adds it.</div>';
   }
   if (!data.mail_ready && canEdit) {
     html += '<div class="hs-warn" style="margin:0 0 12px">This server cannot '
@@ -633,15 +633,18 @@ function teamPanel() {
       + (row.title ? ' <span class="sub-sep">&middot;</span> ' + esc(row.title) : '')
       + '</div>'
       + '<div class="co-sub">'
+      + (row.region_labels.length
+          ? row.region_labels.map(esc).join(', ')
+          : 'no region, so no lead routes to them')
       + (row.segment_labels.length
-          ? row.segment_labels.map(esc).join(', ')
-          : 'the whole floor')
+          ? ' <span class="sub-sep">&middot;</span> '
+            + row.segment_labels.map(esc).join(', ')
+          : '')
       + ' <span class="sub-sep">&middot;</span> ' + state_label
       + '</div>'
-      + (row.clashes && row.clashes.length
-          ? '<div class="hs-warn">Also claimed by somebody else: '
-            + row.clashes.map(esc).join(', ')
-            + '. The first one gets every lead.</div>'
+      + (row.shared && row.shared.length
+          ? '<div class="co-sub">Shares ' + row.shared.map(esc).join(', ')
+            + ' with somebody else: the industries decide who gets the lead.</div>'
           : '')
       + '</div>';
     if (canEdit) {
@@ -672,11 +675,20 @@ function teamPanel() {
       + '</div>'
       + '<div class="set-add">'
       + '<select id="u-role" class="set-inp">'
-      + '<option value="rep">Rep, owns industries</option>'
+      + '<option value="rep">Rep, covers regions</option>'
       + '<option value="manager">Manager, sees the whole floor</option>'
       + '</select>'
       + '<button class="btn primary" data-act="user-add">Send invitation</button>'
       + '</div>'
+      + '<div class="mail-label" style="margin-top:6px">Their regions</div>'
+      + '<div class="team-segs" id="u-regions">';
+    (data.regions || []).forEach(function (row) {
+      html += '<label class="seg-pick"><input type="checkbox" value="'
+        + esc(row.key) + '"> ' + esc(row.label) + '</label>';
+    });
+    html += '</div>'
+      + '<div class="mail-label">Their industries, to settle who takes a lead '
+      + 'in a shared region</div>'
       + '<div class="team-segs" id="u-segs">';
     (data.segments || []).forEach(function (seg) {
       html += '<label class="seg-pick"><input type="checkbox" value="'
@@ -685,7 +697,8 @@ function teamPanel() {
     html += '</div>'
       + '<div class="co-sub">Only ' + domains.map(esc).join(' and ')
       + ' addresses can be invited: this is a login to your own pipeline. '
-      + 'Leave the industries empty for a manager.</div>'
+      + 'A lead goes to whoever covers its country; the industries only settle '
+      + 'which of two people in the same country takes it.</div>'
       + '</div>';
   }
 
@@ -1873,10 +1886,17 @@ document.addEventListener('click', function (event) {
   if (event.target.closest('a[href]')) return;
 
   var target = event.target.closest('[data-nav],[data-act],[data-seg],[data-view],[data-tab],'
-    + '[data-deal],[data-company],[data-client],[data-complete],[data-open-deal]');
+    + '[data-deal],[data-company],[data-client],[data-complete],[data-open-deal],'
+    + '[data-region]');
   if (!target) return;
 
   if (target.dataset.nav) { go(target.dataset.nav); return; }
+
+  if (target.dataset.region !== undefined && !target.dataset.act) {
+    state.country = target.dataset.region;
+    load();
+    return;
+  }
 
   if (target.dataset.seg !== undefined && !target.dataset.act) {
     var key = target.dataset.seg;
@@ -1983,14 +2003,18 @@ document.addEventListener('click', function (event) {
     var naam = document.getElementById('u-name').value.trim();
     var adres = document.getElementById('u-email').value.trim();
     var rol = document.getElementById('u-role').value;
-    var vakken = [].filter.call(
+    var vakken = [].map.call(
       document.querySelectorAll('#u-segs input:checked'),
-      function () { return true; }).map(function (b) { return b.value; });
+      function (b) { return b.value; });
+    var landen = [].map.call(
+      document.querySelectorAll('#u-regions input:checked'),
+      function (b) { return b.value; });
     if (naam.length < 2) { toast('Give them a name'); return; }
     if (!adres) { toast('An email address is how they sign in'); return; }
     toast('Inviting ' + naam);
     api('/api/users', { method: 'POST', body: {
-      name: naam, email: adres, role: rol, segments: vakken.join(',')
+      name: naam, email: adres, role: rol, segments: vakken.join(','),
+      regions: landen.join(',')
     } }).then(function (out) {
       // The account is made before the mail goes out, so a mail that fails
       // leaves somebody to invite again rather than half a user. Say which

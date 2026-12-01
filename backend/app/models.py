@@ -35,6 +35,10 @@ class User(SQLModel, table=True):
     # The sales floor is split by industry, so this is what decides where a new
     # lead is routed. A manager leaves it empty and sees everything.
     segments: Optional[str] = None
+    # Which countries this person covers, comma separated. This floor is run by
+    # region, so this is what decides where a lead goes; `segments` only
+    # settles which of two people in the same country takes it.
+    regions: Optional[str] = None
     active: bool = Field(default=True)
     # An invited colleague holds a password nobody has until they set their own,
     # so these two are how a screen tells "waiting on them" from "signed in at

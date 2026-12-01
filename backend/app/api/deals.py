@@ -12,7 +12,7 @@ from ..auth import current_user
 from ..db import get_session
 from ..models import (Client, Company, Contact, Deal, MailDraft, Note, StageEvent,
                       Task, User)
-from ..routing import owner_for_segment
+from ..routing import owner_for
 from ..serializers import (
     contact_dict, deal_dict, deal_mrr, note_dict, plan_for, total_seats, user_dict,
 )
@@ -285,7 +285,7 @@ def create_deal(payload: DealIn, session: Session = Depends(get_session),
     # Unassigned leads go to whoever owns that industry.
     owner_id = payload.owner_id
     if owner_id is None:
-        routed = owner_for_segment(session, company.segment)
+        routed = owner_for(session, company.country, company.segment)
         owner_id = routed.id if routed else user.id
     if company.owner_id is None:
         company.owner_id = owner_id

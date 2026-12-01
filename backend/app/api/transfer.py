@@ -28,7 +28,7 @@ from ..leadfinder import site_url
 from ..auth import current_user
 from ..db import get_session
 from ..models import Client, Company, Contact, Deal, StageEvent, User
-from ..routing import owner_for_segment
+from ..routing import owner_for
 
 router = APIRouter(prefix="/api", tags=["transfer"])
 
@@ -264,7 +264,7 @@ def commit(payload: CommitIn, session: Session = Depends(get_session),
             if extra:
                 notes = "From the import file: " + ", ".join(extra) + "."
 
-        routed = owner_for_segment(session, segment)
+        routed = owner_for(session, country, segment)
         company = Company(
             name=name,
             website=site_url(value(row, "website")),

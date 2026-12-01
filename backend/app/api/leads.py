@@ -12,7 +12,7 @@ from ..db import get_session
 from .. import hubspot_sync
 from ..leadfinder import SearchFailed, search
 from ..models import Company, Contact, Deal, Lead, LeadSearch, User
-from ..routing import owner_for_segment
+from ..routing import owner_for
 from .deals import apply_standard_step, log_stage_event
 
 router = APIRouter(prefix="/api", tags=["leads"])
@@ -331,7 +331,7 @@ def _push(session: Session, lead: Lead, user: User) -> Optional[User]:
             session.commit()
             session.refresh(contact)
 
-    routed = owner_for_segment(session, company.segment)
+    routed = owner_for(session, company.country, company.segment)
     owner_id = routed.id if routed else user.id
     if company.owner_id is None:
         company.owner_id = owner_id

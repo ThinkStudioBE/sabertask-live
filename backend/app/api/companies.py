@@ -11,7 +11,7 @@ from .. import config
 from ..auth import current_user
 from ..db import get_session
 from ..models import Client, Company, Contact, Deal, User
-from ..routing import owner_for_segment
+from ..routing import owner_for
 from ..leadfinder import site_url
 from ..serializers import company_dict, contact_dict, deal_dict, deal_mrr
 
@@ -158,7 +158,7 @@ def create_company(payload: CompanyIn, session: Session = Depends(get_session),
     # address without a scheme is a link that points back at us.
     company.website = site_url(company.website)
     if company.owner_id is None:
-        routed = owner_for_segment(session, company.segment)
+        routed = owner_for(session, company.country, company.segment)
         company.owner_id = routed.id if routed else user.id
     session.add(company)
     session.commit()
@@ -200,7 +200,7 @@ def patch_company(company_id: int, payload: CompanyPatch,
     # Moving a company to another industry moves it to that industry's rep,
     # unless the caller named an owner in the same breath.
     if reroute and "owner_id" not in explicit:
-        routed = owner_for_segment(session, company.segment)
+        routed = owner_for(session, company.country, company.segment)
         if routed:
             company.owner_id = routed.id
             for deal in session.exec(select(Deal).where(Deal.company_id == company_id)).all():

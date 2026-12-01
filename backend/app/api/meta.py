@@ -7,7 +7,7 @@ from .. import config, settings_store, hubspot
 from ..auth import current_user, is_admin
 from ..db import get_session
 from ..models import User
-from ..routing import segment_desk
+from ..routing import region_desk, segment_desk
 from ..serializers import user_dict
 
 router = APIRouter(prefix="/api", tags=["meta"])
@@ -57,6 +57,9 @@ def meta(session: Session = Depends(get_session), user: User = Depends(current_u
         # profiles on an empty Leads tab.
         "ideal_client": config.IDEAL_CLIENT,
         "segment_desk": segment_desk(session),
+        # Whose patch each country is. The chrome shows this rather than
+        # the industry desks, because the floor is cut by region.
+        "region_desk": region_desk(session),
         "countries": settings_store.countries(),
         "size_bands": config.SIZE_BANDS,
         "channels": config.CHANNELS,

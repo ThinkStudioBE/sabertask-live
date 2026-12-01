@@ -8,16 +8,17 @@ works on a laptop and on the live database.
 
     python -m app.manage_users list
     python -m app.manage_users add --name "Ida Berg" --email ida@example.com \
-        --segments cleaning,window --password 'something-they-can-change'
-    python -m app.manage_users set --email ida@example.com --segments cleaning
+        --regions DK,NO --segments cleaning,window \
+        --password 'something-they-can-change'
+    python -m app.manage_users set --email ida@example.com --regions DK
     python -m app.manage_users set --email green@sabertask.local --inactive
     python -m app.manage_users check
 
-The thing to get right is `--segments`. The floor is split by industry and
-`routing.py` gives a lead to the FIRST active user who claims its industry, so
-two people claiming one industry is not a shared desk, it is a coin toss that
-always lands the same way. `check` says when that has happened, and when an
-industry has nobody at all, in which case its leads arrive unassigned.
+The thing to get right is `--regions`. This floor is run by region: a lead goes
+to whoever covers its country, and `--segments` only settles which of two people
+in the same country takes it. Somebody with no region receives nothing at all.
+`check` lists every country this installation searches and says who covers it,
+who shares it, and which ones nobody covers.
 
 Passwords are stored as a hash, like everywhere else, and are never printed
 back. The four seeded desks are the only accounts whose password the server
@@ -34,7 +35,7 @@ from . import config
 from .auth import hash_password
 from .db import engine, init_db
 from .models import User
-from .routing import rep_segments
+from .routing import rep_regions, rep_segments
 
 SEGMENT_KEYS = [s["key"] for s in config.SEGMENTS]
 # Enough contrast between people that two avatars are never the same dot.
@@ -49,6 +50,21 @@ def initials_for(name: str) -> str:
     if len(parts) == 1:
         return parts[0][:2].upper()
     return (parts[0][0] + parts[-1][0]).upper()
+
+
+def parse_regions(raw: str):
+    """Country codes, checked against the countries this installation searches."""
+    if raw is None:
+        return None
+    from . import settings_store
+    known = set(settings_store.country_codes())
+    codes = [c.strip().upper() for c in raw.split(",") if c.strip()]
+    wrong = [c for c in codes if c not in known]
+    if wrong:
+        raise SystemExit("Not a country this installation searches: "
+                         + ", ".join(wrong)
+                         + "\nPick from: " + ", ".join(sorted(known)))
+    return ",".join(codes)
 
 
 def parse_segments(raw: str):
@@ -69,34 +85,35 @@ def parse_segments(raw: str):
 
 def show(session: Session) -> None:
     users = session.exec(select(User).order_by(User.id)).all()
-    print("%-4s %-22s %-34s %-8s %-7s %s"
-          % ("id", "name", "email", "role", "active", "industries"))
+    print("%-4s %-20s %-30s %-8s %-7s %-16s %s"
+          % ("id", "name", "email", "role", "active", "regions", "industries"))
     for user in users:
-        print("%-4s %-22s %-34s %-8s %-7s %s"
-              % (user.id, user.name[:22], user.email[:34], user.role,
+        print("%-4s %-20s %-30s %-8s %-7s %-16s %s"
+              % (user.id, user.name[:20], user.email[:30], user.role,
                  "yes" if user.active else "no",
+                 ", ".join(rep_regions(user)) or "-",
                  ", ".join(rep_segments(user)) or "-"))
 
 
 def check(session: Session) -> int:
-    """Every industry wants exactly one active owner."""
+    """Every country this installation searches wants somebody covering it."""
+    from . import settings_store
     users = [u for u in session.exec(select(User)).all() if u.active]
     claims = {}
     for user in users:
-        for key in rep_segments(user):
-            claims.setdefault(key, []).append(user.name)
+        for code in rep_regions(user):
+            claims.setdefault(code, []).append(user.name)
     problems = 0
-    for key in SEGMENT_KEYS:
-        who = claims.get(key, [])
+    for code in settings_store.country_codes():
+        who = claims.get(code, [])
         if len(who) == 1:
-            print("  ok       %-12s %s" % (key, who[0]))
+            print("  ok       %-4s %s" % (code, who[0]))
         elif not who:
-            print("  NOBODY   %-12s leads in this industry arrive unassigned" % key)
+            print("  NOBODY   %-4s a lead found there lands on whoever adds it" % code)
             problems += 1
         else:
-            print("  TWICE    %-12s %s (the first one gets every lead)"
-                  % (key, ", ".join(who)))
-            problems += 1
+            print("  shared   %-4s %s (their industries settle it)"
+                  % (code, ", ".join(who)))
     managers = [u.name for u in users if u.role in ("manager", "admin")]
     admins = [u.name for u in users if u.role == "admin"]
     print("  managers: " + (", ".join(managers) or "NONE, nobody sees the whole floor"))
@@ -118,6 +135,7 @@ def add(session: Session, args) -> None:
         title=args.title or None,
         role=args.role,
         segments=parse_segments(args.segments),
+        regions=parse_regions(args.regions),
         initials=(args.initials or initials_for(args.name))[:3].upper(),
         color=args.color or COLORS[count % len(COLORS)],
         currency=args.currency,
@@ -125,9 +143,9 @@ def add(session: Session, args) -> None:
     session.add(user)
     session.commit()
     session.refresh(user)
-    print("added #%s %s <%s> as %s, industries: %s"
+    print("added #%s %s <%s> as %s, regions: %s"
           % (user.id, user.name, user.email, user.role,
-             ", ".join(rep_segments(user)) or "none"))
+             ", ".join(rep_regions(user)) or "none"))
 
 
 def update(session: Session, args) -> None:
@@ -147,6 +165,8 @@ def update(session: Session, args) -> None:
         user.role = args.role
     if args.segments is not None:
         user.segments = parse_segments(args.segments) or None
+    if args.regions is not None:
+        user.regions = parse_regions(args.regions) or None
     if args.password:
         user.password_hash = hash_password(args.password)
     if args.initials:
@@ -164,8 +184,9 @@ def update(session: Session, args) -> None:
         user.active = False
     session.add(user)
     session.commit()
-    print("updated %s <%s>, industries: %s, active: %s"
-          % (user.name, user.email, ", ".join(rep_segments(user)) or "none",
+    print("updated %s <%s>, regions: %s, industries: %s, active: %s"
+          % (user.name, user.email, ", ".join(rep_regions(user)) or "none",
+             ", ".join(rep_segments(user)) or "none",
              "yes" if user.active else "no"))
 
 
@@ -182,6 +203,8 @@ def main(argv=None) -> int:
         p.add_argument("--title")
         p.add_argument("--segments",
                        help="comma separated: " + ", ".join(SEGMENT_KEYS))
+        p.add_argument("--regions",
+                       help="comma separated country codes, eg DK,NO")
         p.add_argument("--initials")
         p.add_argument("--color")
         p.add_argument("--currency", default="DKK",

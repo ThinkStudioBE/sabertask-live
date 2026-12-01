@@ -18,11 +18,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, invites, mailer
+from .. import config, invites, mailer, settings_store
 from ..auth import current_admin, current_user, hash_password, is_admin
 from ..db import get_session
 from ..models import User
-from ..routing import rep_segments
+from ..routing import rep_regions, rep_segments
 
 router = APIRouter(prefix="/api", tags=["users"])
 
@@ -40,6 +40,22 @@ def initials_for(name: str) -> str:
     if len(parts) == 1:
         return parts[0][:2].upper()
     return (parts[0][0] + parts[-1][0]).upper()
+
+
+def parse_regions(raw: Optional[str]) -> Optional[str]:
+    """Country codes, checked against the countries this installation actually
+    searches. A region nobody searches is a region with no leads in it, which
+    is a quiet way to give somebody an empty desk."""
+    if raw is None:
+        return None
+    known = set(settings_store.country_codes())
+    codes = [c.strip().upper() for c in raw.split(",") if c.strip()]
+    wrong = [c for c in codes if c not in known]
+    if wrong:
+        raise HTTPException(
+            status_code=400,
+            detail="Not a country this installation searches: " + ", ".join(wrong))
+    return ",".join(codes) or None
 
 
 def parse_segments(raw: Optional[str]) -> Optional[str]:
@@ -60,7 +76,11 @@ def parse_segments(raw: Optional[str]) -> Optional[str]:
 def account_dict(user: User, claims=None) -> dict:
     """One row of the team list. Never the password hash, and never a token."""
     mine = rep_segments(user)
+    patch = rep_regions(user)
     return {
+        "regions": patch,
+        "region_labels": [settings_store.country_flag(c) + " "
+                          + settings_store.country_label(c, c) for c in patch],
         "id": user.id,
         "name": user.name,
         "email": user.email,
@@ -82,21 +102,24 @@ def account_dict(user: User, claims=None) -> dict:
         "can_invite": invites.domain_allowed(user.email),
         "invited_at": user.invited_at.isoformat() if user.invited_at else None,
         "accepted_at": user.accepted_at.isoformat() if user.accepted_at else None,
-        # Which of this person's industries somebody else also claims. routing
-        # gives a lead to the first claimant, so this is the one mistake in the
-        # team screen that quietly costs leads.
-        "clashes": [config.SEGMENT_SHORT.get(k, k)
-                    for k in mine if claims and len(claims.get(k, [])) > 1],
+        # Which of this person's countries somebody else covers too. Two
+        # people on one region is not wrong, it just means the industries
+        # decide between them, so this is said plainly rather than as a
+        # warning: it is only a problem when neither of them claims the
+        # industry a lead arrives in.
+        "shared": [settings_store.country_label(c, c)
+                   for c in patch if claims and len(claims.get(c, [])) > 1],
     }
 
 
 def _claims(session: Session) -> dict:
+    """Who covers which country."""
     out = {}
     for user in session.exec(select(User)).all():
         if not user.active:
             continue
-        for key in rep_segments(user):
-            out.setdefault(key, []).append(user.id)
+        for code in rep_regions(user):
+            out.setdefault(code, []).append(user.id)
     return out
 
 
@@ -115,9 +138,14 @@ def list_users(session: Session = Depends(get_session),
         "mail_ready": mailer.configured(),
         "mail_from": mailer.sender(),
         "segments": [{"key": s["key"], "label": s["short"]} for s in config.SEGMENTS],
-        # Industries with nobody on them: their leads arrive unassigned.
-        "orphans": [config.SEGMENT_SHORT.get(k, k)
-                    for k in SEGMENT_KEYS if k not in claims],
+        "regions": [{"key": row["key"],
+                     "label": row["flag"] + " " + row["label"]}
+                    for row in settings_store.countries()],
+        # Countries nobody covers. A lead found there lands on whoever adds it
+        # rather than on a desk, which is survivable and worth seeing.
+        "orphans": [settings_store.country_label(code, code)
+                    for code in settings_store.country_codes()
+                    if code not in claims],
     }
 
 
@@ -127,6 +155,7 @@ class NewUser(BaseModel):
     title: str = ""
     role: str = "rep"
     segments: str = ""
+    regions: str = ""
 
 
 @router.post("/users")
@@ -148,6 +177,7 @@ def add_user(payload: NewUser, session: Session = Depends(get_session),
         raise HTTPException(status_code=400,
                             detail="That address already has an account.")
     segments = parse_segments(payload.segments)
+    regions = parse_regions(payload.regions)
 
     # The account exists before the invitation goes out, and holds a password
     # nobody has. If the mail then fails, what is left is an account somebody
@@ -155,7 +185,7 @@ def add_user(payload: NewUser, session: Session = Depends(get_session),
     count = len(session.exec(select(User)).all())
     user = User(
         name=name, email=email, title=(payload.title or "").strip() or None,
-        role=payload.role, segments=segments,
+        role=payload.role, segments=segments, regions=regions,
         password_hash=invites.unusable_password(),
         initials=initials_for(name), color=COLORS[count % len(COLORS)],
     )
@@ -206,6 +236,7 @@ class EditUser(BaseModel):
     title: Optional[str] = None
     role: Optional[str] = None
     segments: Optional[str] = None
+    regions: Optional[str] = None
     active: Optional[bool] = None
 
 
@@ -228,6 +259,8 @@ def edit_user(user_id: int, payload: EditUser,
         user.role = payload.role
     if payload.segments is not None:
         user.segments = parse_segments(payload.segments)
+    if payload.regions is not None:
+        user.regions = parse_regions(payload.regions)
     if payload.active is not None:
         if not payload.active and user.id == boss.id:
             raise HTTPException(
