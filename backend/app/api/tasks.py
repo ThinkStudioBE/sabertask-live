@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config
+from .. import config, setup_tasks
 from ..auth import current_user
 from ..db import get_session
 from ..models import Company, Deal, Task, User
@@ -118,6 +118,10 @@ def today(scope: str = "mine", segment: str = "",
         "counts": {k: len(v) for k, v in groups.items()},
         "due_now": len(groups["overdue"]) + len(groups["today"]),
         "by_segment": by_segment,
+        # What still has to be set up, worked out fresh each time, so a task
+        # is gone the moment it is done. Personal: not filtered by desk or
+        # industry, because it is about this user and this installation.
+        "setup": setup_tasks.for_user(session, user),
     }
 
 

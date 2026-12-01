@@ -458,6 +458,13 @@ table.list tbody tr:hover td.act-col { background: var(--brand-50); }
 .feed-item .m { font-size: 11.5px; color: var(--muted); margin-top: 3px;
                 display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .feed-item .right { display: flex; align-items: center; gap: 9px; padding-right: 12px; }
+/* A setup task: the same row as any task, without the tick, because it is
+   done by doing it and not by ticking it. */
+.setup-item .m span:first-child { white-space: normal; }
+.setup-item .body { cursor: default; }
+.focus-flash { box-shadow: 0 0 0 3px var(--brand-100), 0 0 0 1px var(--brand); transition: box-shadow .3s; }
+/* Scrolled to from Today: land below the top bar and the regions strip. */
+#panel-mailbox, #panel-hubspot, #panel-team { scroll-margin-top: 130px; }
 .tick {
   width: 28px; height: 28px; border-radius: 50%; border: 1.8px solid var(--line);
   background: #fff; display: grid; place-items: center; flex: 0 0 28px;

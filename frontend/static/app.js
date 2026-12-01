@@ -387,6 +387,29 @@ function viewToday() {
 
   html += '<div class="view">';
   var any = false;
+  // What still has to be set up comes first. Worked out by the server from
+  // the state it is about, so a task is gone the moment it is done: there is
+  // nothing to tick off here.
+  var setup = data.setup || [];
+  if (setup.length) {
+    any = true;
+    html += '<div class="feed-group"><h2 style="margin-top:0">Set up first '
+      + '<span class="count-pill">' + setup.length + '</span></h2>';
+    setup.forEach(function (task) {
+      var go = task.link
+        ? '<a class="btn primary sm" href="' + esc(task.link) + '">Do it</a>'
+        : '<button class="btn primary sm" data-act="setup-open" data-panel="'
+          + esc(task.panel || '') + '">Do it</button>';
+      html += '<div class="feed-item setup-item">'
+        + '<div class="seg-bar" style="background:var(--brand)"></div>'
+        + '<div class="body"><div class="t">' + esc(task.title) + '</div>'
+        + '<div class="m"><span>' + esc(task.why) + '</span>'
+        + '<span class="kind-tag">' + (task.who === 'you' ? 'for you' : 'for an admin')
+        + '</span></div></div>'
+        + '<div class="right">' + go + '</div></div>';
+    });
+    html += '</div>';
+  }
   ['overdue', 'today', 'week', 'later', 'no_date'].forEach(function (key) {
     var items = data.groups[key];
     if (!items.length) return;
@@ -629,7 +652,7 @@ function teamPanel() {
   var canEdit = data.can_edit;
   var domains = (data.invite_domains || []).map(function (d) { return '@' + d; });
 
-  var html = '<div class="panel" style="margin-bottom:14px">'
+  var html = '<div class="panel" id="panel-team" style="margin-bottom:14px">'
     + '<h3 style="margin:0 0 4px">Team</h3>'
     + '<div class="co-sub" style="margin-bottom:14px">A new lead goes to '
     + 'whoever covers its country. Two people on one country is fine: their '
@@ -839,7 +862,7 @@ function hubspotPanel() {
       + '<button class="btn sm" data-act="hubspot-disconnect">Disconnect</button>';
   }
 
-  return '<div class="panel" style="margin-bottom:14px">'
+  return '<div class="panel" id="panel-hubspot" style="margin-bottom:14px">'
     + '<h3 style="margin:0 0 4px">HubSpot</h3>'
     + '<div class="co-sub" style="margin-bottom:14px">Your own HubSpot, '
     + 'connected by you with a token you make yourself. Think Studio, who '
@@ -1394,7 +1417,7 @@ function mailboxPanel() {
   if (!box.configured) {
     // Only an admin can do anything about it, so only an admin is told.
     if (!box.can_setup) return '';
-    return '<div class="panel" style="margin-bottom:14px">'
+    return '<div class="panel" id="panel-mailbox" style="margin-bottom:14px">'
       + '<h3 style="margin:0 0 4px">Sending from your own mailbox</h3>' + intro
       + '<div class="hs-state off"><strong>Not switched on</strong>'
       + '<div class="co-sub">It needs a sign-in client made once in your own '
@@ -1450,7 +1473,7 @@ function mailboxPanel() {
     admin += '</div>';
   }
 
-  return '<div class="panel" style="margin-bottom:14px">'
+  return '<div class="panel" id="panel-mailbox" style="margin-bottom:14px">'
     + '<h3 style="margin:0 0 4px">Sending from your own mailbox</h3>' + intro
     + body + admin + '</div>';
 }
@@ -2150,6 +2173,17 @@ function paint() {
   renderDesk();
   markScrollers();
   if (state.nav === 'pipeline' && state.pipelineView === 'board') wireDragDrop();
+  // Arrived from a setup task on Today: bring the panel it is about into view
+  // and mark it for a moment, so nobody has to look for it.
+  if (state.nav === 'settings' && state.focusPanel && state.data.settings) {
+    var panel = document.getElementById('panel-' + state.focusPanel);
+    state.focusPanel = '';
+    if (panel) {
+      panel.scrollIntoView({ block: 'start' });
+      panel.classList.add('focus-flash');
+      setTimeout(function () { panel.classList.remove('focus-flash'); }, 1800);
+    }
+  }
 }
 
 /* Which tables are currently too wide for their card. The sticky action column
@@ -2603,6 +2637,12 @@ document.addEventListener('click', function (event) {
     } else {
       toast('Could not copy, select the text instead');
     }
+  }
+
+  if (act === 'setup-open') {
+    state.focusPanel = target.dataset.panel || '';
+    go('settings');
+    return;
   }
 
   if (act === 'mail-preview') {
