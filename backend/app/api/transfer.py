@@ -321,6 +321,12 @@ def commit(payload: CommitIn, session: Session = Depends(get_session),
 def export_contacts(scope: str = "all", segment: str = "",
                     session: Session = Depends(get_session),
                     user: User = Depends(current_user)):
+    if not config.EXPORT_ENABLED:
+        # Checked here and not only on the screen. A hidden button is not a
+        # limit; anybody who has seen the URL once still has it.
+        raise HTTPException(
+            status_code=403,
+            detail="Exporting the list is off during the trial.")
     companies = {c.id: c for c in session.exec(select(Company)).all()}
     users = {u.id: u for u in session.exec(select(User)).all()}
     clients = {c.company_id: c for c in session.exec(select(Client)).all()}

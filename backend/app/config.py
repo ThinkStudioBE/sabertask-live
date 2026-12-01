@@ -585,6 +585,14 @@ LEAD_SIZE_BANDS = [
 ]
 LEAD_SIZE_BAND = {band["key"]: band for band in LEAD_SIZE_BANDS}
 
+# ------------------------------------------------------------- the export ---
+# Taking the whole list out of the app, as a file. Off during a trial: a
+# prospect list is the thing being trialled, and a trial that hands over a copy
+# of it has given away what it was meant to demonstrate. Set EXPORT_ENABLED=1
+# when the contract is signed and it comes back, button and endpoint together.
+EXPORT_ENABLED = os.getenv("EXPORT_ENABLED", "0").strip().lower() in (
+    "1", "true", "yes", "on")
+
 # ------------------------------------------------------------ who may admin ---
 # A manager sees the whole floor: every industry, every deal, every report.
 # That is not the same as being allowed to change the installation itself, and

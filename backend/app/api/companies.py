@@ -248,12 +248,20 @@ def find_contact(company_id: int, session: Session = Depends(get_session),
     had = {(c.email or "").lower() for c in known if c.email}
 
     try:
-        found = contact_finder.find(company.website,
-                                    next(iter(had), None))
+        read = contact_finder.find(company.website, next(iter(had), None))
     except Exception as error:      # noqa: BLE001 - never break a drawer for this
         raise HTTPException(status_code=400,
                             detail="Could not read their site: "
                                    + type(error).__name__)
+    found = read["people"]
+
+    # How many people they say they are, when nobody has filled it in yet. The
+    # seat count is argued from this number, so it is worth more than the name.
+    staff = None
+    if read["field_staff"] and not company.field_staff:
+        company.field_staff = read["field_staff"]
+        session.add(company)
+        staff = read["field_staff"]
 
     added = []
     for person in found:
@@ -278,9 +286,12 @@ def find_contact(company_id: int, session: Session = Depends(get_session),
         for contact in added:
             session.refresh(contact)
 
+    if staff:
+        session.commit()
     return {
         "found": len(found),
         "added": [contact_dict(c) for c in added],
+        "field_staff": staff,
         "website": company.website,
         # Said plainly, because "0 found" on a company with no website is a
         # different thing from "0 found" on a company that publishes nobody.

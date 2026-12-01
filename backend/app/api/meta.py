@@ -48,6 +48,10 @@ def meta(session: Session = Depends(get_session), user: User = Depends(current_u
         # there is to see, and only the screens that change things ask.
         "me": dict(user_dict(user), is_admin=is_admin(user)),
         "team": [user_dict(u) for u in team],
+        # Whether the export button belongs on the screen at all. The
+        # endpoint refuses regardless; this only keeps a button off a screen
+        # that would answer it with a refusal.
+        "export_enabled": config.EXPORT_ENABLED,
         "stages": config.STAGES,
         "extra_stages": config.EXTRA_STAGES,
         "board_stages": config.BOARD_STAGES,

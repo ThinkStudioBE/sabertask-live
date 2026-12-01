@@ -150,7 +150,7 @@ def _role_in(text: str) -> Optional[str]:
     return None
 
 
-def _people_on(html: str, url: str) -> List[dict]:
+def _people_on(html: str, url: str, desks=None) -> List[dict]:
     """Everybody this page publishes an address for, with their role if it says.
 
     The text around a mail address is where the name and the role sit, in every
@@ -161,13 +161,18 @@ def _people_on(html: str, url: str) -> List[dict]:
     plain = unescape(TAGS.sub(" ", html))
     plain = re.sub(r"\s+", " ", plain)
     out = []
+    desks = desks if desks is not None else []
     for match in MAIL.finditer(plain):
         address = match.group(0).strip(".,;:")
         local = address.split("@")[0].lower()
         # A desk mailbox gets no name attached. The nearest name in front of
         # info@ is whoever happens to be listed last, and putting that name on
-        # the hallway address is worse than having no name at all.
+        # the hallway address is worse than having no name at all. It is still
+        # worth keeping as an address: for a lead that arrived without one, the
+        # hallway is the way in.
         if any(local.startswith(word) for word in DESK_LOCAL):
+            if address.lower() not in desks:
+                desks.append(address.lower())
             continue
         # Only what stands IN FRONT of the address, because that is where a
         # page puts the person: name, then role, then how to reach them. Text
@@ -214,6 +219,53 @@ def _certain(person: dict) -> bool:
     return len(initials) > 1 and local.startswith(initials)
 
 
+# How a company writes down how many people it has, in the languages this floor
+# sells into. "Vi er 45 medarbejdere", "ruim 30 medewerkers", "over 100
+# anställda". The number can sit on either side of the word.
+STAFF_WORDS = (
+    "medarbejdere", "medarbejder", "ansatte", "ansattes", "anstallda",
+    "anställda", "medewerkers", "medewerker", "werknemers", "collega's",
+    "collegas", "employees", "staff members", "people", "mensen",
+    "tyontekijaa", "työntekijää", "henkilostoa", "henkilöstöä",
+)
+STAFF_BEFORE = re.compile(
+    r"(?:ca\.?|circa|omkring|over|ruim|meer dan|more than|rundt|runt|omtrent|"
+    r"nesten|næsten|about|zo'n|~)?\s*(\d{1,4})\s*(?:\+)?\s*$")
+STAFF_AFTER = re.compile(r"^\s*(?:er|zijn|are|is|:)?\s*(\d{1,4})")
+
+
+def _headcount(plain: str) -> Optional[int]:
+    """How many people this page says they are, or None.
+
+    Only a number written next to one of the words a company uses for its own
+    staff. Anything else on a page is a phone number, a founding year or a
+    square metre count, and a seat count built on one of those is worse than no
+    seat count at all.
+    """
+    lowered = plain.lower()
+    best = None
+    for word in STAFF_WORDS:
+        start = 0
+        while True:
+            at = lowered.find(word, start)
+            if at < 0:
+                break
+            start = at + len(word)
+            before = STAFF_BEFORE.search(plain[max(0, at - 28):at])
+            after = STAFF_AFTER.match(plain[start:start + 14])
+            for found in (before, after):
+                if not found:
+                    continue
+                number = int(found.group(1))
+                # A crew of two is a company; four thousand is a group, and
+                # both happen. Nineteen hundred is a founding year.
+                if not (2 <= number <= 4000) or 1900 <= number <= 2100:
+                    continue
+                if best is None or number > best:
+                    best = number
+    return best
+
+
 def _score(person: dict) -> int:
     points = 0
     if person["role"]:
@@ -232,19 +284,22 @@ def _score(person: dict) -> int:
     return points
 
 
-def find(website: Optional[str], known_email: Optional[str] = None) -> List[dict]:
-    """Everybody the company publishes, best first. Empty is a real answer."""
+def find(website: Optional[str], known_email: Optional[str] = None) -> dict:
+    """What the company publishes about itself: who to write to, and how many
+    people they are. Both empty is a real answer."""
     if not website:
-        return []
+        return {"people": [], "mailboxes": [], "field_staff": None}
     deadline = time.time() + BUDGET_SECONDS
     base = website if website.startswith("http") else "https://" + website
     pages = [base]
     people = []
     seen_pages = set()
 
+    staff = [None]              # a list so the loop below can fill it
+    desks = []                  # the hallway mailboxes, in the order found
     home = _get(base)
     if home is None:
-        return []
+        return {"people": [], "mailboxes": [], "field_staff": None}
     for url in _links(home, base)[:BUDGET_PAGES - 1]:
         pages.append(url)
     for url in pages:
@@ -254,7 +309,9 @@ def find(website: Optional[str], known_email: Optional[str] = None) -> List[dict
         html = home if url == base else _get(url)
         if not html:
             continue
-        people.extend(_people_on(html, url))
+        people.extend(_people_on(html, url, desks))
+        if staff[0] is None:
+            staff[0] = _headcount(re.sub(r"\s+", " ", unescape(TAGS.sub(" ", html))))
 
     # One row per address, the richest version of it.
     best = {}
@@ -265,4 +322,6 @@ def find(website: Optional[str], known_email: Optional[str] = None) -> List[dict
         if key not in best or _score(person) > _score(best[key]):
             best[key] = person
     ranked = sorted(best.values(), key=_score, reverse=True)
-    return [p for p in ranked if _certain(p)][:5]
+    return {"people": [p for p in ranked if _certain(p)][:5],
+            "mailboxes": desks[:3],
+            "field_staff": staff[0]}

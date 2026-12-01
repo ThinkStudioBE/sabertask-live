@@ -847,19 +847,24 @@ def fill_contacts(leads: List[dict]) -> int:
         try:
             return contact_finder.find(lead.get("website"), lead.get("email"))
         except Exception:       # noqa: BLE001 - a search must not die for this
-            return []
+            return {"people": [], "field_staff": None}
 
     filled = 0
     with futures.ThreadPoolExecutor(max_workers=CONTACT_WORKERS) as pool:
-        for lead, people in zip(todo, pool.map(look, todo)):
-            if not people:
-                continue
-            best = people[0]
-            lead["contact_name"] = best["name"]
-            lead["contact_role"] = best["role"]
-            lead["contact_email"] = best["email"]
-            lead["contact_source"] = best["source"]
-            filled += 1
+        for lead, found in zip(todo, pool.map(look, todo)):
+            people = found.get("people") or []
+            if people:
+                best = people[0]
+                lead["contact_name"] = best["name"]
+                lead["contact_role"] = best["role"]
+                lead["contact_email"] = best["email"]
+                lead["contact_source"] = best["source"]
+                filled += 1
+            # How many people they say they are. Only when nothing else gave a
+            # number: a register's figure beats a sentence on a website.
+            if found.get("field_staff") and not lead.get("field_staff"):
+                lead["field_staff"] = found["field_staff"]
+                lead["score"] = _score(lead)
     return filled
 
 

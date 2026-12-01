@@ -1864,6 +1864,14 @@ window.addEventListener('resize', markScrollers);
 function refreshMeta() {
   return api('/api/meta').then(function (meta) {
     state.meta = meta;
+    // Taking the whole prospect list out as a file is off during a trial: the
+    // list is the thing being trialled. The endpoint refuses either way; this
+    // keeps the button off the screen rather than letting somebody press it
+    // and read a refusal.
+    if (!meta.export_enabled) {
+      var knop = document.getElementById('btn-export');
+      if (knop) knop.remove();
+    }
     return load();
   });
 }
