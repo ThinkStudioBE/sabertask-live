@@ -1084,6 +1084,46 @@ function viewLeads() {
   return html + '</tbody></table></div></div>';
 }
 
+/* A lead leaves the list the moment it is judged, not when the server has
+   finished with it. Working down a list is add, add, not a fit, add, and a
+   row that sits there until a reply comes back makes the whole app feel slow
+   for work that is not on this screen at all.
+
+   `leadsGone` remembers what was judged in this sitting, so a reload that
+   races a push cannot put a row back for half a second. If the server says no,
+   the row returns and the reason is shown. */
+function leadLeaves(id, status) {
+  state.leadsGone = state.leadsGone || {};
+  state.leadsGone[id] = true;
+  var data = state.data.leads;
+  if (data) {
+    var before = data.rows.length;
+    data.rows = data.rows.filter(function (row) { return String(row.id) !== String(id); });
+    if (data.rows.length < before) {
+      data.matching = Math.max(0, (data.matching || 0) - 1);
+      data.counts.new = Math.max(0, (data.counts.new || 0) - 1);
+      data.counts[status] = (data.counts[status] || 0) + 1;
+    }
+  }
+  paint();
+}
+
+function leadComesBack(id, error) {
+  if (state.leadsGone) delete state.leadsGone[id];
+  toast(error && error.message ? error.message : 'That did not go through');
+  load();
+}
+
+/* One quiet reload once the clicking stops, to pull the next rows up and put
+   the counters right. Not one per click: that would redraw the list under the
+   cursor of somebody halfway to the next button. */
+function leadsSettle() {
+  clearTimeout(state.leadsSettleTimer);
+  state.leadsSettleTimer = setTimeout(function () {
+    if (state.nav === 'leads') load();
+  }, 1500);
+}
+
 /* Every brief that has been run, so two reps do not go looking for the same
    thing a week apart. The industry chips are the point: a search is read by
    what it was after, not by its wording. */
@@ -1159,7 +1199,10 @@ function mailEditor(row) {
       + '. Drafting again puts it back on the list.</div>';
   }
 
-  if (!row.subject) {
+  if (!row.subject && row.preparing) {
+    html += '<div class="empty">The first mail is being written. It will be here '
+      + 'in a moment: reopen this tab to see it.</div>';
+  } else if (!row.subject) {
     html += '<div class="empty">No draft yet. The industry, the crew size and what '
       + 'they run today are already on file, so the first mail writes itself.</div>';
   } else {
@@ -1173,7 +1216,7 @@ function mailEditor(row) {
   }
 
   html += '<div class="mail-actions">';
-  if (row.status !== 'sent') {
+  if (row.status !== 'sent' && !(row.preparing && !row.subject)) {
     html += '<button class="btn sm" data-act="mail-draft">'
       + (row.subject ? 'Write it again' : 'Draft the mail') + '</button>';
   }
@@ -1841,6 +1884,12 @@ function load() {
       + (state.leadSize ? '&size=' + encodeURIComponent(state.leadSize) : '')
       + (state.leadContact ? '&contact=' + encodeURIComponent(state.leadContact) : '')
       + (state.leadQ ? '&q=' + encodeURIComponent(state.leadQ) : ''))).then(function (data) {
+      // A lead judged a moment ago may still be on its way through the
+      // server; it does not come back onto the list in the meantime.
+      var gone = state.leadsGone || {};
+      data.rows = data.rows.filter(function (row) {
+        return !(gone[row.id] && row.status === 'new');
+      });
       state.data.leads = data;
     }));
     jobs.push(api('/api/leads/searches').then(function (data) {
@@ -2236,19 +2285,28 @@ document.addEventListener('click', function (event) {
   }
 
   if (act === 'lead-add') {
-    toast('Adding and writing the first mail');
-    api('/api/leads/' + target.dataset.id + '/add', { method: 'POST', body: {} })
+    var addId = target.dataset.id;
+    // The request goes out first. Whatever the screen does next, the lead is
+    // on its way: a row must never vanish without having been sent.
+    var adding = api('/api/leads/' + addId + '/add', { method: 'POST', body: {} });
+    leadLeaves(addId, 'added');
+    toast('Added to the pipeline');
+    adding
       .then(function (result) {
         toast('Added, routed to ' + (result.owner || 'you')
-          + (result.drafted ? ', first mail drafted' : ''));
-        load();
-      }).catch(function (error) { toast(error.message); });
+          + (result.preparing ? '. The first mail is being written.' : ''));
+        leadsSettle();
+      }).catch(function (error) { leadComesBack(addId, error); });
   }
 
   if (act === 'lead-dismiss') {
-    api('/api/leads/' + target.dataset.id + '/dismiss', { method: 'POST', body: {} })
-      .then(function () { toast('Left alone'); load(); })
-      .catch(function (error) { toast(error.message); });
+    var dropId = target.dataset.id;
+    var dropping = api('/api/leads/' + dropId + '/dismiss', { method: 'POST', body: {} });
+    leadLeaves(dropId, 'dismissed');
+    toast('Left alone');
+    dropping
+      .then(leadsSettle)
+      .catch(function (error) { leadComesBack(dropId, error); });
   }
 
   if (act === 'mail-draft-all') {

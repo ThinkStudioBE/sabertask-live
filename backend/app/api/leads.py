@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, settings_store, webfinder
+from .. import after_push, config, settings_store, webfinder
 from ..auth import current_user
 from ..db import get_session
 from .. import hubspot_sync
@@ -305,16 +305,16 @@ def list_leads(status: str = "new", segment: str = "", search_id: Optional[int] 
 @router.post("/leads/{lead_id}/add")
 def add_to_pipeline(lead_id: int, session: Session = Depends(get_session),
                     user: User = Depends(current_user)):
-    """Becomes a company, a deal and a first mail, on the desk that covers it.
+    """Becomes a company and a deal at once, on the desk that covers it.
 
-    The draft is written here rather than waited for. A rep who judged a lead
-    worth having is about to write to them, and a tab that already holds a
-    first attempt in their language is the difference between a pipeline that
-    gets worked and one that fills up.
+    The headcount, the customer's CRM and the first mail follow in the
+    background (`after_push`). A rep who judged a lead worth having wants the
+    next one, not twenty seconds of a button: the mail is in the deal by the
+    time they open it.
 
-    Only on a single push. `Add all` deliberately does not: three hundred
-    drafts is three hundred model calls and several minutes, and the board has
-    a button for writing them in bulk when somebody wants that.
+    Only a single push gets the mail. `Add all` deliberately does not: three
+    hundred drafts is three hundred model calls, and the board has a button
+    for writing them in bulk when somebody wants that.
     """
     lead = session.get(Lead, lead_id)
     if lead is None:
@@ -322,28 +322,25 @@ def add_to_pipeline(lead_id: int, session: Session = Depends(get_session),
     if lead.status == "added":
         raise HTTPException(status_code=400, detail="Already in the pipeline")
 
-    owner = _push(session, lead, user, look_up=True)
-    drafted = None
+    # Only what decides that the lead is in the pipeline happens here: the
+    # company, the contact, the deal. The headcount, the CRM and the first mail
+    # each wait on somebody else's computer, so they follow in the background
+    # and the rep gets the list back at once.
+    owner = _push(session, lead, user, defer=True)
+    preparing = False
     if lead.company_id:
         deal = session.exec(
             select(Deal).where(Deal.company_id == lead.company_id)).first()
-        company = session.get(Company, lead.company_id)
-        if deal is not None and company is not None:
-            try:
-                from .mail import _write_draft
-                draft = _write_draft(session, deal, company, user, force=False)
-                drafted = draft.written_by
-            except Exception as error:      # noqa: BLE001
-                # A mail that could not be written must never cost the lead its
-                # place in the pipeline.
-                print("[leads] no draft for " + company.name + ": "
-                      + type(error).__name__ + ": " + str(error)[:120])
+        if deal is not None:
+            after_push.schedule(deal.id, user.id, lead.score, lead.street,
+                                lead.osm_id)
+            preparing = True
     return {"lead": _row(lead), "company_id": lead.company_id,
-            "owner": owner.name if owner else None, "drafted": drafted}
+            "owner": owner.name if owner else None, "preparing": preparing}
 
 
 def _push(session: Session, lead: Lead, user: User,
-          look_up: bool = False) -> Optional[User]:
+          defer: bool = False) -> Optional[User]:
     """The work of turning one lead into a company and a deal.
 
     Its own function because the floor adds leads one at a time and in bulk, and
@@ -367,22 +364,6 @@ def _push(session: Session, lead: Lead, user: User,
         session.add(company)
         session.commit()
         session.refresh(company)
-
-    # How many people they are, looked up now if nobody knows. One search, on
-    # a single push only: the seats and the first mail are both argued from
-    # this number, and twenty-four on every deal is the same guess repeated.
-    if look_up and not company.field_staff:
-        try:
-            found = webfinder.count_company(session, company, lead.street,
-                                            lead.osm_id)
-            if found:
-                lead.field_staff = found["employees"]
-                session.add(lead)
-                session.commit()
-        except Exception as error:      # noqa: BLE001 - never costs the push
-            session.rollback()
-            print("[leads] no headcount for " + company.name + ": "
-                  + type(error).__name__)
 
     # The mailbox came with the lead, so carry it across. Without a contact the
     # company lands in the pipeline unreachable, and the cold mail tab would have
@@ -469,7 +450,10 @@ def _push(session: Session, lead: Lead, user: User,
     # live in HubSpot, so a prospect that only exists here is a prospect their
     # floor will never see. It cannot fail this call: adding a lead works
     # whether or not HubSpot answers, and a failure is kept on the connection.
-    hubspot_sync.push_quietly(session, deal, lead.score)
+    # On a single push this follows in the background with the headcount, so
+    # the CRM is told the counted seats and not the starter figure.
+    if not defer:
+        hubspot_sync.push_quietly(session, deal, lead.score)
     return session.get(User, owner_id)
 
 

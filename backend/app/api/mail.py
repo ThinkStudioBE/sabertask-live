@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, outreach, settings_store
+from .. import after_push, config, outreach, settings_store
 from ..auth import current_user
 from ..db import get_session
 from ..models import Company, Contact, Deal, MailDraft, Note, User
@@ -73,6 +73,9 @@ def _row(deal: Deal, company: Company, owner: Optional[User],
         "language": (company.language
                      or config.language_for(company.country, company.city)),
         "written_by": draft.written_by if draft else None,
+        # True while the push that created this deal is still writing its
+        # first mail, so the tab can say so instead of offering to write one.
+        "preparing": after_push.preparing(deal.id) and not (draft and draft.subject),
         "edited": bool(draft.edited) if draft else False,
         "sent_at": draft.sent_at.isoformat() if draft and draft.sent_at else None,
         "skipped_reason": draft.skipped_reason if draft else None,
