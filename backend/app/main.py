@@ -26,7 +26,13 @@ app = FastAPI(title=config.APP_NAME, docs_url=None, redoc_url=None)
 
 @app.middleware("http")
 async def no_cache_spa(request: Request, call_next):
-    """The frontend has no build step, so a cached app.js is a stale app."""
+    """The frontend has no build step, so a cached app.js is a stale app.
+
+    Also tells the background worker somebody is here. The host's health
+    check does not count: it calls every few seconds around the clock, and
+    the worker would never let the database sleep."""
+    if request.url.path != "/api/health":
+        webfinder.poke()
     response = await call_next(request)
     path = request.url.path
     if path == "/" or path.endswith((".html", ".js", ".css")):

@@ -12,6 +12,7 @@ one it is on.
 import os
 
 from sqlalchemy import inspect, text
+from sqlalchemy.pool import NullPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from . import config
@@ -35,13 +36,16 @@ def _url() -> str:
 URL = _url()
 ON_POSTGRES = URL.startswith("postgresql")
 
+# No pool of our own on Postgres. The database scales to zero after five
+# minutes with nothing to do, and costs nothing while it sleeps; a pool keeps
+# connections open for the next request, and an open connection is something
+# to do. The connection string goes through Neon's own pooler, so opening one
+# per request is a short hop inside the same region, not a new database
+# session each time.
 engine = create_engine(
     URL,
     echo=False,
-    # A managed Postgres closes idle connections, and a pooled one that was
-    # closed at the far end fails the next request rather than the one that
-    # went away. Checking it out costs a round trip and saves that.
-    **({"pool_pre_ping": True, "pool_recycle": 280}
+    **({"poolclass": NullPool}
        if ON_POSTGRES else {"connect_args": {"check_same_thread": False}})
 )
 

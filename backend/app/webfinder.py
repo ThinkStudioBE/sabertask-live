@@ -623,9 +623,30 @@ def _run(order: dict) -> str:
             time.sleep(20)
 
 
+# When somebody last used the app. The worker only looks at the database
+# while that is recent: a row read every half minute through the night keeps
+# the database awake, and an awake database is paid for by the hour. An order
+# placed while nobody is in the app is picked up by the next visit to any page.
+QUIET_AFTER = 15 * 60
+_last_seen = time.time()        # the boot itself counts: an order may be waiting
+
+
+def poke() -> None:
+    """Somebody is using the app."""
+    global _last_seen
+    _last_seen = time.time()
+
+
+def _awake() -> bool:
+    return time.time() - _last_seen < QUIET_AFTER
+
+
 def _loop() -> None:
     last = None
     while True:
+        if not _awake():
+            time.sleep(POLL_SECONDS)
+            continue
         try:
             _pipeline_pass()
             order = _read(ORDER_KEY)
@@ -651,8 +672,9 @@ def _loop() -> None:
 
 
 def start() -> Optional[threading.Thread]:
-    """One quiet thread. It reads one row every half minute and does nothing
-    else until that row says run."""
+    """One quiet thread. While the app is in use it reads one row every half
+    minute, and does nothing else until that row says run; while nobody is
+    using it, it does not touch the database at all."""
     if os.getenv("WEBSEARCH_WORKER", "1") == "0":
         return None
     thread = threading.Thread(target=_loop, name="websearch", daemon=True)
