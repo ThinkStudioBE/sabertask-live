@@ -519,22 +519,30 @@ OVERTURE_SEGMENTS = {
     "janitorial_service": "cleaning", "office_cleaning": "cleaning",
     "commercial_cleaning": "cleaning", "cleaning_service": "cleaning",
     "b2b_cleaning_and_waste_management": "cleaning",
-    "industrial_cleaning_service": "cleaning", "home_cleaning": "cleaning",
-    "carpet_cleaning": "cleaning", "air_duct_cleaning_service": "cleaning",
+    "industrial_cleaning_service": "cleaning",
+    "air_duct_cleaning_service": "cleaning",
     "damage_restoration": "cleaning",
     "window_washing": "window", "pressure_washing": "window",
-    "gutter_service": "window",
     "landscaping": "landscaping", "lawn_service": "landscaping",
-    "gardener": "landscaping", "tree_service": "landscaping",
-    "irrigation_service": "landscaping",
+    "tree_service": "landscaping", "irrigation_service": "landscaping",
     "property_management": "facility", "facility_management": "facility",
     "building_maintenance": "facility",
     "snow_removal_service": "winter",
 }
-# Within an industry, the listings that are a company working for other
-# companies come before the ones that clean houses or mow one lawn: the first
-# kind runs crews on contracts, which is who Sabertask sells to.
-OVERTURE_HOUSEHOLD = ("home_cleaning", "gardener", "carpet_cleaning")
+# Categories that are not who Sabertask sells to, left out even where an
+# older load still holds them: gutter installers (they had been filed under
+# window cleaning, because few window cleaners are listed), and the trades
+# that work for households one job at a time rather than for companies on
+# contracts.
+OVERTURE_LEFT_OUT = ("gutter_service", "home_cleaning", "carpet_cleaning",
+                     "gardener")
+OVERTURE_HOUSEHOLD = OVERTURE_LEFT_OUT
+# Listed as landscaping, but selling the material rather than doing the work:
+# a mulch yard, a sod farm, a garden centre. Read off the name, which is the
+# only place Overture says so.
+SUPPLIER = re.compile(
+    r"\b(supply|supplies|materials?|topsoil|gravel|garden cent(er|re)|nursery|"
+    r"nurseries|wholesale|depot|rentals?|mulch|stone sales|sod)\b", re.IGNORECASE)
 
 
 def region_code(country: str, place: str) -> Optional[str]:
@@ -567,6 +575,7 @@ def _north_america(code: str):
             query = select(RegisterCompany).where(
                 RegisterCompany.country == code,
                 RegisterCompany.segment.in_(wanted),
+                RegisterCompany.nace.notin_(OVERTURE_LEFT_OUT),
             )
             if cities:
                 clauses = []
@@ -590,8 +599,11 @@ def _north_america(code: str):
                 # country-wide search would hand back two hundred and fifty
                 # companies whose names begin with a digit or an A.
                 RegisterCompany.reg_id,
-            ).limit(cap)
-            rows = session.exec(query).all()
+            ).limit(cap + cap // 4 + 20)
+            # Suppliers are read off the name, so they are dropped here; the
+            # query asked for a few more than the cap to make up for them.
+            rows = [row for row in session.exec(query).all()
+                    if not SUPPLIER.search(row.name or "")][:cap]
 
             if not rows:
                 loaded = session.exec(
