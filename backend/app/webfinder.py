@@ -417,6 +417,13 @@ def _pipeline_pass() -> None:
     if not headcount_enabled():
         _write(PIPELINE_KEY, {"state": "blocked", "why": "no key or switched off"})
         return
+    # A dry run on named companies: looks them up and writes down the answer,
+    # touching no record. For checking the lookup where the key is.
+    if order.get("probe"):
+        tried = [{"company": company.get("name"), "found": headcount(company)}
+                 for company in order["probe"][:10] if isinstance(company, dict)]
+        _write(PIPELINE_KEY, {"state": "probed", "results": tried})
+        return
     results = []
     with Session(engine) as session:
         ids = []
