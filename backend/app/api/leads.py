@@ -417,13 +417,18 @@ def _push(session: Session, lead: Lead, user: User) -> Optional[User]:
         company.owner_id = owner_id
         session.add(company)
 
+    # Seats from the crew size when it is known, the starter figure when it is
+    # not, and the deal says which. Twenty-four users on every prospect in the
+    # pipeline is not a forecast, it is the same guess repeated.
+    seats = config.seats_for(company.field_staff) or STARTER_SEATS
     deal = Deal(
         company_id=company.id,
         primary_contact_id=contact.id if contact else None,
+        seats_estimated=config.seats_for(company.field_staff) is None,
         title=company.name + " - Sabertask rollout",
-        worker_seats=STARTER_SEATS["worker"],
-        planner_seats=STARTER_SEATS["planner"],
-        admin_seats=STARTER_SEATS["admin"],
+        worker_seats=seats["worker"],
+        planner_seats=seats["planner"],
+        admin_seats=seats["admin"],
         worker_rate=config.SEAT_RATE["worker"],
         planner_rate=config.SEAT_RATE["planner"],
         admin_rate=config.SEAT_RATE["admin"],

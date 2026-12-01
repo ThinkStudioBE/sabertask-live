@@ -192,6 +192,9 @@ def deal_dict(deal: Deal, company: Optional[Company] = None,
         "enterprise_rate": deal.enterprise_rate,
         "rate_missing": rate_missing(deal),
         "seats": total_seats(deal),
+        # True while the seat count is the starter figure rather than
+        # arithmetic on a headcount somebody actually has.
+        "seats_estimated": bool(getattr(deal, "seats_estimated", False)),
         "contract_months": deal.contract_months,
         "onboarding_fee": deal.onboarding_fee,
         "mrr": mrr,

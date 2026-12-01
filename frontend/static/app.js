@@ -462,7 +462,9 @@ function boardHtml(data) {
         + '<div class="row">' + segTag(deal)
         + '<span class="meta">' + esc(deal.flag) + ' ' + esc(deal.city || '') + '</span></div>'
         + '<div class="row"><span class="mrr">' + money(deal.mrr) + '</span>'
-        + '<span class="meta">/ mo &middot; ' + deal.seats + ' users</span></div>'
+        + '<span class="meta">/ mo &middot; ' + deal.seats + ' users'
+        + (deal.seats_estimated ? ' <span title="Starter figure: nobody has '
+          + 'their headcount yet">est.</span>' : '') + '</span></div>'
         + '<div class="row">' + (deal.owner ? avatar(deal.owner) : '')
         + (deal.next_action ? dueTag(deal.next_action_date) : '')
         + (deal.trial_day !== null && deal.trial_day !== undefined
@@ -495,7 +497,9 @@ function dealListHtml(data) {
         : '<span style="color:#94a3b8">nothing planned</span>') + '</td>'
       + '<td class="hide-sm"><div class="owner-cell">' + avatar(deal.owner)
       + '<span>' + esc(deal.owner ? deal.owner.name.split(' ')[0] : '') + '</span></div></td>'
-      + '<td class="num hide-sm">' + deal.seats + '</td>'
+      + '<td class="num hide-sm">' + deal.seats
+      + (deal.seats_estimated ? ' <span class="co-sub" style="margin:0">est.</span>' : '')
+      + '</td>'
       + '<td class="num"><strong>' + money(deal.mrr) + '</strong></td></tr>';
   });
   if (!data.deals.length) html += '<tr><td colspan="7"><div class="empty">No deals match this filter.</div></td></tr>';
@@ -1483,7 +1487,12 @@ function dealDrawer(payload) {
     html += '<dl class="kv">'
       + '<dt>Industry</dt><dd>' + segTag(deal) + ' ' + esc(deal.segment_label) + '</dd>'
       + '<dt>Plan</dt><dd>' + esc(deal.plan_label) + '</dd>'
-      + '<dt>Users</dt><dd>' + deal.seats + ' of ' + (deal.field_staff || '?') + ' field staff</dd>'
+      + '<dt>Users</dt><dd>' + deal.seats + ' of ' + (deal.field_staff || '?') + ' field staff'
+      + (deal.seats_estimated
+          ? '<div class="hs-warn" style="margin-top:4px">A starter figure, not a '
+            + 'count: nobody has their headcount yet. Ask them, or look for it '
+            + 'on their site from the Contacts tab, and set the seats.</div>'
+          : '') + '</dd>'
       + '<dt>Probability</dt><dd>' + deal.probability + '%, weighted ' + money(deal.weighted) + '</dd>'
       + '<dt>Source</dt><dd>' + esc(deal.channel_label) + '</dd>'
       + '<dt>Touches</dt><dd>' + deal.touch_count

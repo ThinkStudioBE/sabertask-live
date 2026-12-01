@@ -117,6 +117,30 @@ SEAT_TIERS = [
         "includes": "Everything in Admin, plus custom integrations (NAV, ServiceNow, other enterprise systems) and advanced reporting and configuration",
     },
 ]
+# How many seats a company of this size would start on. Field staff carry the
+# mobile app, so they are Worker seats one for one. A supervisor per crew of
+# ten and somebody in the office per twenty-five is how these companies are
+# actually staffed: a twelve-man cleaner has a working owner and no planner,
+# a two-hundred-man group has a planning office.
+#
+# This is arithmetic on a known headcount, not a guess at an unknown one. When
+# nobody knows how many people they have, `seats_for` says so by returning
+# None and the deal is created with the starter figure marked as an estimate,
+# because a forecast built on a number nobody checked is worse than a forecast
+# that admits what it is.
+def seats_for(field_staff: Optional[int]) -> Optional[dict]:
+    """{worker, planner, admin} for a crew this size, or None if unknown."""
+    if not field_staff or field_staff < 1:
+        return None
+    workers = int(field_staff)
+    planners = max(1, round(workers / 10)) if workers >= 8 else 0
+    admins = max(1, round(workers / 25))
+    # The planners come out of the field, they are not extra people.
+    workers = max(1, workers - planners)
+    return {"worker": workers, "planner": planners, "admin": admins,
+            "enterprise": 0}
+
+
 SEAT_RATE = {tier["key"]: tier["rate"] for tier in SEAT_TIERS}
 SEAT_LABEL = {tier["key"]: tier["label"] for tier in SEAT_TIERS}
 SEAT_KEYS = [tier["key"] for tier in SEAT_TIERS]

@@ -262,6 +262,20 @@ def find_contact(company_id: int, session: Session = Depends(get_session),
         company.field_staff = read["field_staff"]
         session.add(company)
         staff = read["field_staff"]
+        # A deal that was sitting on the starter figure can now be counted
+        # properly. Only the ones still marked as an estimate: seats somebody
+        # typed in by hand are theirs, and a sentence on a website does not
+        # get to overrule them.
+        counted = config.seats_for(staff)
+        if counted:
+            for deal in session.exec(
+                    select(Deal).where(Deal.company_id == company_id)).all():
+                if deal.seats_estimated and deal.stage not in ("won", "lost"):
+                    deal.worker_seats = counted["worker"]
+                    deal.planner_seats = counted["planner"]
+                    deal.admin_seats = counted["admin"]
+                    deal.seats_estimated = False
+                    session.add(deal)
 
     added = []
     for person in found:

@@ -110,6 +110,11 @@ class Deal(SQLModel, table=True):
     planner_rate: float = Field(default=139.0)
     admin_rate: float = Field(default=279.0)
     enterprise_rate: float = Field(default=0.0)    # "Custom" on their price list
+    # Whether the seat count is arithmetic on a known headcount or the starter
+    # figure. A forecast built on a number nobody checked is worse than one
+    # that says which of the two it is, so every screen that shows the money
+    # can show this beside it.
+    seats_estimated: bool = Field(default=False)
     contract_months: int = Field(default=12)
     onboarding_fee: float = Field(default=0.0)
 
