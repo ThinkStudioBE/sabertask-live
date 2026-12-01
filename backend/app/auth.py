@@ -110,6 +110,24 @@ def current_user(request: Request, session: Session = Depends(get_session)) -> U
     return user
 
 
+def is_admin(user: Optional[User]) -> bool:
+    """Whoever runs this installation, by address rather than by role.
+
+    A manager sees everything there is to see; an admin decides what there is.
+    Keeping the two apart means a colleague can be given the whole floor
+    without also being given the team screen and the CRM connection.
+    """
+    return bool(user and (user.email or "").strip().lower() in config.ADMIN_EMAILS)
+
+
+def current_admin(user: User = Depends(current_user)) -> User:
+    if not is_admin(user):
+        raise HTTPException(
+            status_code=403,
+            detail="Only whoever runs this installation can change that.")
+    return user
+
+
 def authenticate(session: Session, email: str, password: str) -> Optional[User]:
     user = session.exec(select(User).where(User.email == email.strip().lower())).first()
     if user is None or not user.active:

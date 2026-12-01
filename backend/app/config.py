@@ -511,6 +511,21 @@ LEAD_CAP_PER_COUNTRY = 250
 # can click through from the deal to the prospect it came from.
 PUBLIC_URL = os.getenv("PUBLIC_URL", "https://sabertask-live.think-studio.com")
 
+# ------------------------------------------------------------ who may admin ---
+# A manager sees the whole floor: every industry, every deal, every report.
+# That is not the same as being allowed to change the installation itself, and
+# during the trial it deliberately is not. Adding colleagues, connecting a CRM
+# and changing which countries are searched stay with whoever runs the trial,
+# because those are the settings that decide what everybody else sees.
+#
+# An address rather than a role, so it cannot be handed out by accident from
+# inside the app: somebody made a manager gets the floor, not the keys. Set
+# ADMIN_EMAILS to hand the keys over, comma separated.
+ADMIN_EMAILS = [a.strip().lower()
+                for a in os.getenv("ADMIN_EMAILS",
+                                   "hello@think-studio.com").split(",")
+                if a.strip()]
+
 # ------------------------------------------------------- invitations, mail ---
 # Outgoing mail goes over Resend's HTTPS API, one key, no SMTP: Render's free
 # plan blocks outbound 587, so SMTP never works from there.

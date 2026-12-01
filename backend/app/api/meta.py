@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
 from .. import config, settings_store, hubspot
-from ..auth import current_user
+from ..auth import current_user, is_admin
 from ..db import get_session
 from ..models import User
 from ..routing import segment_desk
@@ -43,7 +43,10 @@ def meta(session: Session = Depends(get_session), user: User = Depends(current_u
             "as_of": config.FX_DATE,
             "options": config.CURRENCIES,
         },
-        "me": user_dict(user),
+        # Who is reading this, plus whether they hold the keys to the
+        # installation. A manager sees the whole floor; an admin decides what
+        # there is to see, and only the screens that change things ask.
+        "me": dict(user_dict(user), is_admin=is_admin(user)),
         "team": [user_dict(u) for u in team],
         "stages": config.STAGES,
         "extra_stages": config.EXTRA_STAGES,

@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from .. import config, registers, settings_store
-from ..auth import current_user
+from ..auth import current_admin, current_user, is_admin
 from ..db import get_session
 from ..models import Company, Lead, User
 
@@ -70,7 +70,7 @@ class CountryIn(BaseModel):
 
 
 @router.post("/settings/countries")
-def add_country(payload: CountryIn, user: User = Depends(current_user)):
+def add_country(payload: CountryIn, user: User = Depends(current_admin)):
     try:
         row = settings_store.add_country(payload.code, payload.label)
     except ValueError as error:
@@ -79,7 +79,7 @@ def add_country(payload: CountryIn, user: User = Depends(current_user)):
 
 
 @router.delete("/settings/countries/{code}")
-def remove_country(code: str, user: User = Depends(current_user)):
+def remove_country(code: str, user: User = Depends(current_admin)):
     """Takes a country out of the search. Records already found there stay:
     they are real companies and deleting them to tidy a setting would be the
     wrong trade."""

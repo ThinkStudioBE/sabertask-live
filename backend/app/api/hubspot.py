@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from .. import hubspot, hubspot_sync
-from ..auth import current_user
+from ..auth import current_admin, current_user
 from ..db import get_session
 from ..models import User
 
@@ -30,7 +30,7 @@ class TokenIn(BaseModel):
 
 @router.post("/hubspot/connect")
 def connect(payload: TokenIn, session: Session = Depends(get_session),
-            user: User = Depends(current_user)):
+            user: User = Depends(current_admin)):
     """The customer's private app token, checked against HubSpot and then kept.
 
     The token arrives once, in this one request, and is never sent back out.
@@ -46,7 +46,7 @@ def connect(payload: TokenIn, session: Session = Depends(get_session),
 
 @router.post("/hubspot/check")
 def check(session: Session = Depends(get_session),
-          user: User = Depends(current_user)):
+          user: User = Depends(current_admin)):
     """Ask HubSpot whether the stored connection still works. Stored is not the
     same as alive: a customer can delete the private app from their own side,
     and until somebody asks, both screens look identical."""
@@ -58,7 +58,7 @@ def check(session: Session = Depends(get_session),
 
 @router.post("/hubspot/sync")
 def sync(session: Session = Depends(get_session),
-         user: User = Depends(current_user)):
+         user: User = Depends(current_admin)):
     """Everything here into their CRM in one go: prospects and clients both.
 
     Used once after connecting, and again whenever somebody wants to be sure
@@ -73,6 +73,6 @@ def sync(session: Session = Depends(get_session),
 
 @router.post("/hubspot/disconnect")
 def disconnect(session: Session = Depends(get_session),
-               user: User = Depends(current_user)):
+               user: User = Depends(current_admin)):
     hubspot.disconnect()
     return hubspot.status()

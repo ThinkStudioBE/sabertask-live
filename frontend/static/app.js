@@ -553,6 +553,10 @@ function viewCompanies() {
    the person chooses their own through the link in the invitation, so the
    three states on a row are: signed in, invited and waiting, or never invited,
    which is what the desks this app ships with look like. */
+function isAdmin() {
+  return !!(state.meta && state.meta.me && state.meta.me.is_admin);
+}
+
 function teamPanel() {
   var data = state.data.users;
   if (!data) return '';
@@ -650,15 +654,6 @@ function teamPanel() {
         + esc(seg.key) + '"> ' + esc(seg.label) + '</label>';
     });
     html += '</div>'
-      + '<div class="set-add" style="margin-top:4px">'
-      + '<input id="u-test" class="set-inp" style="flex:1;min-width:200px" '
-      + 'type="email" autocomplete="off" value="' + esc(data.me_email || '')
-      + '">'
-      + '<button class="btn sm" data-act="mail-test">Send a test mail</button>'
-      + '</div>'
-      + '<div class="co-sub" style="margin-bottom:9px">Proves the mail works '
-      + 'without creating anything. Sent from ' + esc(data.mail_from || '')
-      + '.</div>'
       + '<div class="co-sub">Only ' + domains.map(esc).join(' and ')
       + ' addresses can be invited: this is a login to your own pipeline. '
       + 'Leave the industries empty for a manager.</div>'
@@ -765,7 +760,10 @@ function viewSettings() {
   var html = '<div class="view">';
 
   html += teamPanel();
-  html += hubspotPanel();
+  // The CRM connection and the list of countries decide what everybody else
+  // sees, so they belong to whoever runs the installation rather than to
+  // anybody who happens to be a manager.
+  if (isAdmin()) html += hubspotPanel();
 
   html += '<div class="panel" style="margin-bottom:14px">'
     + '<h3 style="margin:0 0 4px">Countries to search</h3>'
@@ -785,17 +783,25 @@ function viewSettings() {
           ? '<span class="chip-reg" title="Searched in the official business '
             + 'register">' + esc(row.register) + '</span>'
           : '')
-      + '<button class="chip-x" data-act="country-remove" data-code="' + esc(row.key)
-      + '" title="Remove ' + esc(row.label) + '">&times;</button></span>';
+      + (isAdmin()
+          ? '<button class="chip-x" data-act="country-remove" data-code="'
+            + esc(row.key) + '" title="Remove ' + esc(row.label) + '">&times;</button>'
+          : '')
+      + '</span>';
   });
   html += '</div>'
-    + '<div class="set-add">'
-    + '<input id="c-code" class="set-inp" style="max-width:90px" placeholder="IE" maxlength="2">'
-    + '<input id="c-name" class="set-inp" placeholder="Ireland">'
-    + '<button class="btn primary sm" data-act="country-add">Add country</button>'
-    + '</div>'
-    + '<div class="co-sub">Two-letter country code. Records already found in a '
-    + 'country stay when you remove it: they are real companies.</div>'
+    // Everybody may see which countries are searched, because it explains why
+    // a lead list looks the way it does. Changing the list is the
+    // installation's business.
+    + (isAdmin()
+        ? '<div class="set-add">'
+          + '<input id="c-code" class="set-inp" style="max-width:90px" placeholder="IE" maxlength="2">'
+          + '<input id="c-name" class="set-inp" placeholder="Ireland">'
+          + '<button class="btn primary sm" data-act="country-add">Add country</button>'
+          + '</div>'
+          + '<div class="co-sub">Two-letter country code. Records already found '
+          + 'in a country stay when you remove it: they are real companies.</div>'
+        : '')
     + '</div>';
 
   html += '<div class="panel">'
@@ -1889,14 +1895,6 @@ document.addEventListener('click', function (event) {
         : 'Account made, but the mail did not go: ' + out.problem);
       return refreshMeta();
     }).catch(function (error) { toast(error.message); });
-  }
-
-  if (act === 'mail-test') {
-    var naarWie = document.getElementById('u-test').value.trim();
-    toast('Sending a test to ' + (naarWie || 'your own address'));
-    api('/api/users/mail-test', { method: 'POST', body: { to: naarWie } })
-      .then(function (out) { toast('Sent to ' + out.sent + ' from ' + out.from); })
-      .catch(function (error) { toast(error.message); });
   }
 
   if (act === 'user-invite') {

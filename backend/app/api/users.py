@@ -1,9 +1,10 @@
 """The team: who has an account, and inviting the ones who do not yet.
 
-Adding a colleague is a manager's job, so every route here but the two public
-ones is behind `manager_only`. A rep can see the team on the Settings screen,
-because knowing whose desk an industry sits on is the whole point of the desk
-strip, but cannot change it.
+Adding a colleague is not a manager's job but the installation's, so every
+route here except the listing and the two public ones is behind
+`current_admin`. Everybody can read the team, because knowing whose desk an
+industry sits on is the whole point of the desk strip; a manager sees the whole
+floor without also holding the keys to it.
 
 Nobody is handed a password. A manager adds a name and a company address, and
 the person chooses their own password through the link in the invitation. The
@@ -18,7 +19,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from .. import config, invites, mailer
-from ..auth import current_user, hash_password
+from ..auth import current_admin, current_user, hash_password, is_admin
 from ..db import get_session
 from ..models import User
 from ..routing import rep_segments
@@ -30,14 +31,6 @@ SEGMENT_KEYS = [s["key"] for s in config.SEGMENTS]
 COLORS = ["#4f7aa0", "#7d6c9c", "#5d8a5a", "#a9864e", "#ab5f58", "#4462f8",
           "#3f7f7a", "#8a5f7d"]
 MIN_PASSWORD = 10
-
-
-def manager_only(user: User = Depends(current_user)) -> User:
-    if user.role != "manager":
-        raise HTTPException(
-            status_code=403,
-            detail="Only a manager can change the team.")
-    return user
 
 
 def initials_for(name: str) -> str:
@@ -114,13 +107,13 @@ def list_users(session: Session = Depends(get_session),
     claims = _claims(session)
     return {
         "users": [account_dict(row, claims) for row in rows],
-        "can_edit": user.role == "manager",
+        # Reading the team is for everybody: whose desk an industry sits on is
+        # the point of the desk strip. Changing it is not a manager's job but
+        # the installation's, which is a different thing and deliberately so.
+        "can_edit": is_admin(user),
         "invite_domains": invites.domains(),
         "mail_ready": mailer.configured(),
         "mail_from": mailer.sender(),
-        # What the test field starts out holding: the address of whoever is
-        # looking at the screen.
-        "me_email": user.email,
         "segments": [{"key": s["key"], "label": s["short"]} for s in config.SEGMENTS],
         # Industries with nobody on them: their leads arrive unassigned.
         "orphans": [config.SEGMENT_SHORT.get(k, k)
@@ -138,7 +131,7 @@ class NewUser(BaseModel):
 
 @router.post("/users")
 def add_user(payload: NewUser, session: Session = Depends(get_session),
-             boss: User = Depends(manager_only)):
+             boss: User = Depends(current_admin)):
     name = (payload.name or "").strip()
     if len(name) < 2:
         raise HTTPException(status_code=400, detail="Give them a name.")
@@ -181,7 +174,7 @@ def add_user(payload: NewUser, session: Session = Depends(get_session),
 
 @router.post("/users/{user_id}/invite")
 def resend(user_id: int, session: Session = Depends(get_session),
-           boss: User = Depends(manager_only)):
+           boss: User = Depends(current_admin)):
     user = session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="No such account.")
@@ -205,33 +198,6 @@ def resend(user_id: int, session: Session = Depends(get_session),
     return {"user": account_dict(user, _claims(session)), "invited": True}
 
 
-class MailTest(BaseModel):
-    to: str = ""
-
-
-@router.post("/users/mail-test")
-def mail_test(payload: MailTest = MailTest(),
-              session: Session = Depends(get_session),
-              boss: User = Depends(manager_only)):
-    """Prove the mail pipe. Creates nothing and changes no account.
-
-    A deployment with no key, a wrong key or an unverified sending domain looks
-    exactly like a working one until somebody invites a colleague who then
-    never appears. This answers it in one click.
-
-    The address defaults to the manager's own and can be typed over, because
-    whoever is checking a deployment is not always reading the mailbox they
-    signed in with. What keeps that from being a mail cannon is in invites.py:
-    the mail carries no link that grants anything, it names who asked for it,
-    and there is a floor on how often it can go out.
-    """
-    try:
-        return {"sent": invites.send_test(boss, payload.to),
-                "from": mailer.sender()}
-    except invites.InviteError as error:
-        raise HTTPException(status_code=400, detail=str(error))
-
-
 class EditUser(BaseModel):
     name: Optional[str] = None
     title: Optional[str] = None
@@ -243,7 +209,7 @@ class EditUser(BaseModel):
 @router.patch("/users/{user_id}")
 def edit_user(user_id: int, payload: EditUser,
               session: Session = Depends(get_session),
-              boss: User = Depends(manager_only)):
+              boss: User = Depends(current_admin)):
     user = session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="No such account.")
