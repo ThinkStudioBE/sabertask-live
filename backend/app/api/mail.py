@@ -67,6 +67,12 @@ def _row(deal: Deal, company: Company, owner: Optional[User],
         "subject": draft.subject if draft else "",
         "body": draft.body if draft else "",
         "status": draft.status if draft else "none",
+        # What this mail should be written in, and what actually wrote it. A
+        # Danish company sent an English mail by accident is the failure this
+        # pair is here to make visible.
+        "language": (company.language
+                     or config.language_for(company.country, company.city)),
+        "written_by": draft.written_by if draft else None,
         "edited": bool(draft.edited) if draft else False,
         "sent_at": draft.sent_at.isoformat() if draft and draft.sent_at else None,
         "skipped_reason": draft.skipped_reason if draft else None,

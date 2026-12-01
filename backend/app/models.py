@@ -290,6 +290,13 @@ class Lead(SQLModel, table=True):
     phone: Optional[str] = None
     email: Optional[str] = None
     field_staff: Optional[int] = None
+    # The person behind the mailbox, when the company publishes one on its own
+    # site. Read during the search, so a lead arrives knowing who to write to
+    # rather than only where to write.
+    contact_name: Optional[str] = None
+    contact_role: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_source: Optional[str] = None
     score: int = Field(default=0, index=True)
     brief: Optional[str] = None
     search_id: Optional[int] = Field(default=None, foreign_key="leadsearch.id", index=True)

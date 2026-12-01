@@ -96,6 +96,11 @@ def facts_for(company, deal, contact, rep) -> dict:
         "trial_days": config.TRIAL_DAYS,
         "rep_name": rep.name if rep else "Sabertask",
         "rep_title": rep.title if rep else "Sales",
+        # What to write in. Stored on the company when somebody has set it,
+        # otherwise read off the country, and the city decides the two that are
+        # not one language.
+        "language": (company.language
+                     or config.language_for(company.country, company.city)),
         "angle": INDUSTRY_ANGLE.get(company.segment, ""),
     }
 
@@ -148,7 +153,11 @@ SYSTEM = (
     "tasks, photo documentation) and a web dashboard for the office (planning, "
     "shifts, quality reports, invoicing from the same data). It is sold per user "
     "per month on three role tiers and starts with a 30-day trial of everything.\n\n"
-    "Rules. Write in English, under 160 words. Use the reader's name exactly as "
+    "Rules. Write the whole mail, subject line included, in the language named "
+    "in the facts, and in the register a Danish or Dutch company writes to "
+    "another company in: plain, direct, no marketing voice. Nothing in English "
+    "unless the facts say English, product names aside. Keep it under 160 "
+    "words. Use the reader's name exactly as "
     "you are given it, with no Mr, Ms or any title you would have to guess at. "
     "When the facts say you are writing to a shared mailbox rather than to a "
     "person, open with 'Hello,' on its own line and nothing more: name the "
@@ -206,6 +215,8 @@ def claude_draft(facts: dict) -> Optional[Tuple[str, str]]:
         return None
 
     lines = [
+        # First line, because it decides every other one.
+        "Write in: " + facts["language"],
         "Company: " + facts["company"],
         "Industry: " + facts["segment_label"],
         "Where: " + (facts["city"] + ", " if facts["city"] else "") + facts["country"],
@@ -267,10 +278,18 @@ def claude_draft(facts: dict) -> Optional[Tuple[str, str]]:
 
 
 def draft_for(company, deal, contact, rep) -> Tuple[str, str, str]:
-    """(subject, body, who wrote it). Claude when it can, the template otherwise."""
+    """(subject, body, who wrote it). Claude when it can, the template otherwise.
+
+    The template only speaks English. That is worth knowing rather than hiding:
+    a Danish company should not be sent an English mail by accident, so when
+    the floor writes for a company that reads something else, it says so in
+    `written_by` and the screen shows it.
+    """
     facts = facts_for(company, deal, contact, rep)
     written = claude_draft(facts)
     if written is not None:
         return written[0], written[1], "claude"
     subject, body = template_draft(facts)
+    if facts["language"] != "English":
+        return subject, body, "template-en"
     return subject, body, "template"

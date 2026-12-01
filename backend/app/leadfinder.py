@@ -822,6 +822,47 @@ def _site_answers(url: str) -> Optional[str]:
     return None
 
 
+# Reading contact pages is the slowest thing in a search, so it is capped hard.
+# The leads are sorted by fit before this runs, which means the budget is spent
+# on the ones a rep is going to look at first.
+CONTACT_CAP = 25
+CONTACT_WORKERS = 8
+
+
+def fill_contacts(leads: List[dict]) -> int:
+    """Who to write to, for the best leads that publish a website.
+
+    Measured before this was wired in: of twelve companies off this very list,
+    none published a person, only the mailbox. So this is not expected to fill
+    much; it is cheap enough to try anyway because it runs in parallel on the
+    twenty-five best and never on a lead without a site.
+    """
+    from . import contact_finder
+
+    todo = [lead for lead in leads if lead.get("website")][:CONTACT_CAP]
+    if not todo:
+        return 0
+
+    def look(lead):
+        try:
+            return contact_finder.find(lead.get("website"), lead.get("email"))
+        except Exception:       # noqa: BLE001 - a search must not die for this
+            return []
+
+    filled = 0
+    with futures.ThreadPoolExecutor(max_workers=CONTACT_WORKERS) as pool:
+        for lead, people in zip(todo, pool.map(look, todo)):
+            if not people:
+                continue
+            best = people[0]
+            lead["contact_name"] = best["name"]
+            lead["contact_role"] = best["role"]
+            lead["contact_email"] = best["email"]
+            lead["contact_source"] = best["source"]
+            filled += 1
+    return filled
+
+
 def fill_missing_sites(leads: List[dict]) -> int:
     """Give every lead without a website the one its mail domain points at.
 
@@ -1025,6 +1066,10 @@ def search(brief: str) -> Tuple[dict, List[dict]]:
     criteria["sites_from_email"] = fill_missing_sites(leads)
 
     leads.sort(key=lambda row: (-row["score"], -(row.get("field_staff") or 0)))
+
+    # After the sort, so the contact pages that get read are the ones belonging
+    # to the leads a rep will actually look at.
+    criteria["contacts_found"] = fill_contacts(leads)
     return criteria, leads
 
 

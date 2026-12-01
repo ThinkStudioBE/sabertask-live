@@ -9,6 +9,7 @@ filled with invented data; nothing here should ever grow a fictional record.
 """
 
 import os
+from typing import Optional
 from pathlib import Path
 
 APP_NAME = "Sabertask Sales"
@@ -520,6 +521,40 @@ DESK_WORDS = (
     "contact", "team", "office", "info", "sales", "service", "support",
     "admin", "mailbox", "desk", "enquiries", "inquiries", "reception",
 )
+
+# ------------------------------------------------------------ the language ---
+# A first mail is written in the language of the company it goes to. Danish
+# companies get Danish, and an English mail to a twenty-man cleaning firm in
+# Jutland reads like a mail merge from abroad, which is exactly what it is.
+LANGUAGE_BY_COUNTRY = {
+    "DK": "Danish", "NO": "Norwegian", "SE": "Swedish", "FI": "Finnish",
+    "NL": "Dutch", "BE": "Dutch", "US": "English", "CA": "English",
+    "DE": "German", "AT": "German", "CH": "German", "FR": "French",
+    "IE": "English", "GB": "English", "UK": "English",
+}
+# Two of these are not one language. Rather than pretend, the cities that
+# decide it are listed: everything else in Belgium is answered in Dutch, which
+# is the majority and the side Sabertask's own Benelux desk works, and Quebec
+# is answered in French.
+FRENCH_CITIES = (
+    "liege", "liège", "charleroi", "namur", "mons", "tournai", "verviers",
+    "la louviere", "la louvière", "seraing", "mouscron", "arlon", "wavre",
+    "nivelles", "huy", "ath", "bastogne", "dinant", "marche-en-famenne",
+    "soignies", "thuin", "philippeville", "neufchateau", "virton",
+    "montreal", "montréal", "quebec", "québec", "laval", "gatineau",
+    "longueuil", "sherbrooke", "trois-rivieres", "trois-rivières", "levis",
+    "lévis", "saguenay",
+)
+
+
+def language_for(country: Optional[str], city: Optional[str] = None) -> str:
+    """What to write to this company in. English when we do not know."""
+    code = (country or "").strip().upper()
+    place = (city or "").strip().lower()
+    if code in ("BE", "CA") and any(town in place for town in FRENCH_CITIES):
+        return "French"
+    return LANGUAGE_BY_COUNTRY.get(code, "English")
+
 
 # --------------------------------------------------------- filtering leads ---
 # How many people a company has out on the job. The bands are the question a

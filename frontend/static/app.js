@@ -1108,7 +1108,16 @@ function mailEditor(row) {
     + '</div></div>'
     + '<div style="text-align:right">' + mailState(row)
     + '<div class="mail-why">' + esc(row.field_staff || 0) + ' field staff &middot; runs '
-    + esc(row.current_tool || 'nothing we know of') + '</div></div></div>';
+    + esc(row.current_tool || 'nothing we know of')
+    + (row.language ? '<br>writes ' + esc(row.language) : '') + '</div></div></div>'
+    // The floor template only speaks English. Saying so beats letting somebody
+    // send an English mail to a Danish company without noticing.
+    + (row.written_by === 'template-en'
+        ? '<div class="hs-warn" style="margin:0 0 12px">This one came out of the '
+          + 'plain template, which only writes English, and this company reads '
+          + esc(row.language) + '. Draft it again once ANTHROPIC_API_KEY is set, '
+          + 'or write it yourself.</div>'
+        : '');
 
   if (row.status === 'skipped') {
     html += '<div class="mail-skipped">Skipped: ' + esc(row.skipped_reason || '')
@@ -2168,9 +2177,11 @@ document.addEventListener('click', function (event) {
   }
 
   if (act === 'lead-add') {
+    toast('Adding and writing the first mail');
     api('/api/leads/' + target.dataset.id + '/add', { method: 'POST', body: {} })
       .then(function (result) {
-        toast('Added, routed to ' + (result.owner || 'you'));
+        toast('Added, routed to ' + (result.owner || 'you')
+          + (result.drafted ? ', first mail drafted' : ''));
         load();
       }).catch(function (error) { toast(error.message); });
   }

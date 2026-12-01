@@ -39,6 +39,10 @@ def _row(lead: Lead) -> dict:
         "phone": lead.phone,
         "email": lead.email,
         "field_staff": lead.field_staff,
+        "contact_name": lead.contact_name,
+        "contact_role": lead.contact_role,
+        "contact_email": lead.contact_email,
+        "contact_source": lead.contact_source,
         "score": lead.score,
         "status": lead.status,
         "company_id": lead.company_id,
@@ -113,6 +117,10 @@ def run_search(payload: BriefIn, session: Session = Depends(get_session),
             website=row["website"], phone=row["phone"], email=row["email"],
             score=row["score"], brief=brief, search_id=record.id,
             field_staff=row.get("field_staff"),
+            contact_name=row.get("contact_name"),
+            contact_role=row.get("contact_role"),
+            contact_email=row.get("contact_email"),
+            contact_source=row.get("contact_source"),
         ))
     record.kept = landed
     session.commit()
@@ -297,7 +305,17 @@ def list_leads(status: str = "new", segment: str = "", search_id: Optional[int] 
 @router.post("/leads/{lead_id}/add")
 def add_to_pipeline(lead_id: int, session: Session = Depends(get_session),
                     user: User = Depends(current_user)):
-    """Becomes a company and a deal at `lead`, on the desk that owns its industry."""
+    """Becomes a company, a deal and a first mail, on the desk that covers it.
+
+    The draft is written here rather than waited for. A rep who judged a lead
+    worth having is about to write to them, and a tab that already holds a
+    first attempt in their language is the difference between a pipeline that
+    gets worked and one that fills up.
+
+    Only on a single push. `Add all` deliberately does not: three hundred
+    drafts is three hundred model calls and several minutes, and the board has
+    a button for writing them in bulk when somebody wants that.
+    """
     lead = session.get(Lead, lead_id)
     if lead is None:
         raise HTTPException(status_code=404, detail="No such lead")
@@ -305,8 +323,23 @@ def add_to_pipeline(lead_id: int, session: Session = Depends(get_session),
         raise HTTPException(status_code=400, detail="Already in the pipeline")
 
     owner = _push(session, lead, user)
+    drafted = None
+    if lead.company_id:
+        deal = session.exec(
+            select(Deal).where(Deal.company_id == lead.company_id)).first()
+        company = session.get(Company, lead.company_id)
+        if deal is not None and company is not None:
+            try:
+                from .mail import _write_draft
+                draft = _write_draft(session, deal, company, user, force=False)
+                drafted = draft.written_by
+            except Exception as error:      # noqa: BLE001
+                # A mail that could not be written must never cost the lead its
+                # place in the pipeline.
+                print("[leads] no draft for " + company.name + ": "
+                      + type(error).__name__ + ": " + str(error)[:120])
     return {"lead": _row(lead), "company_id": lead.company_id,
-            "owner": owner.name if owner else None}
+            "owner": owner.name if owner else None, "drafted": drafted}
 
 
 def _push(session: Session, lead: Lead, user: User) -> Optional[User]:
@@ -323,6 +356,10 @@ def _push(session: Session, lead: Lead, user: User) -> Optional[User]:
             name=lead.name, segment=lead.segment, country=lead.country,
             city=lead.city, website=lead.website, field_staff=lead.field_staff,
             source_channel="outbound_mail",
+            # What a first mail to them is written in. Stored rather than
+            # derived every time, so it can be corrected on the record when the
+            # country is right and the language is not.
+            language=config.language_for(lead.country, lead.city),
             notes="Found on OpenStreetMap: " + " ".join(
                 part for part in [lead.street, lead.city] if part),
         )
@@ -334,23 +371,45 @@ def _push(session: Session, lead: Lead, user: User) -> Optional[User]:
     # company lands in the pipeline unreachable, and the cold mail tab would have
     # nowhere to write to.
     contact = None
-    if lead.email or lead.phone:
+    if lead.email or lead.phone or lead.contact_email:
         contact = session.exec(
             select(Contact).where(Contact.company_id == company.id)).first()
         if contact is None:
-            contact = Contact(
-                company_id=company.id,
-                # A role, never a person. The address and the number come off
-                # the public map; who reads them is not ours to invent, and a
-                # placeholder name would be indistinguishable from a real one
-                # to everybody downstream.
-                name="Main contact",
-                role_title="Published contact details, no named person",
-                email=lead.email, phone=lead.phone, is_primary=True,
-            )
+            # A person if the search read one off their own site, a desk if it
+            # did not. Never invented either way: what is written here was
+            # published by the company, and where it was read from goes in the
+            # notes so it can be answered for.
+            if lead.contact_name and lead.contact_email:
+                contact = Contact(
+                    company_id=company.id,
+                    name=lead.contact_name,
+                    role_title=(lead.contact_role
+                                or "Published on their website"),
+                    email=lead.contact_email, phone=lead.phone,
+                    notes=("Read off " + lead.contact_source
+                           if lead.contact_source else None),
+                    is_primary=True,
+                )
+            else:
+                contact = Contact(
+                    company_id=company.id,
+                    name="Main contact",
+                    role_title="Published contact details, no named person",
+                    email=lead.email, phone=lead.phone, is_primary=True,
+                )
             session.add(contact)
             session.commit()
             session.refresh(contact)
+            # The mailbox the lead carried is worth keeping beside the person:
+            # a cold mail goes to one of the two and a reply can come back to
+            # either.
+            if (lead.contact_email and lead.email
+                    and lead.email.lower() != lead.contact_email.lower()):
+                session.add(Contact(
+                    company_id=company.id, name="Main contact",
+                    role_title="Published contact details, no named person",
+                    email=lead.email, phone=lead.phone, is_primary=False))
+                session.commit()
 
     routed = owner_for(session, company.country, company.segment)
     owner_id = routed.id if routed else user.id
