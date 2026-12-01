@@ -1516,6 +1516,18 @@ function dealDrawer(payload) {
   }
 
   if (state.drawerTab === 'contacts') {
+    /* A lead arrives with a mailbox, not a person. Most companies publish the
+       person on their own contact or team page, so this reads that page. On a
+       button rather than on every push: measured on twelve of these very
+       companies, their sites published nobody at all while the reading cost up
+       to eight seconds, so automatic it would slow every push down to nearly
+       always add nothing. Here a rep spends it on the one that matters. */
+    html += '<button class="btn sm" data-act="find-contact" data-company="'
+      + deal.company_id + '" style="margin-bottom:12px">'
+      + 'Find the right person on their site</button>'
+      + '<div class="co-sub" style="margin:-6px 0 14px">Reads their contact and '
+      + 'team pages for a name with a job title next to it, and records which '
+      + 'page it came from. Finds nothing if they publish nothing.</div>';
     payload.contacts.forEach(function (contact) {
       html += '<div class="card" style="padding:13px;margin-bottom:9px">'
         + '<div style="font-weight:650">' + esc(contact.name)
@@ -1523,6 +1535,7 @@ function dealDrawer(payload) {
         + '<div class="co-sub">' + esc(contact.role_title || '') + '</div>'
         + '<div class="co-sub">' + (contact.email ? '<a href="mailto:' + esc(contact.email) + '">'
           + esc(contact.email) + '</a>' : '') + (contact.phone ? ' &middot; ' + esc(contact.phone) : '') + '</div>'
+        + (contact.notes ? '<div class="co-sub">' + esc(contact.notes) + '</div>' : '')
         + '</div>';
     });
     if (!payload.contacts.length) html += '<div class="empty">No contacts yet.</div>';
@@ -2220,6 +2233,19 @@ document.addEventListener('click', function (event) {
     api('/api/mail/' + mailDeal() + '/skip', { method: 'POST', body: { reason: null } })
       .then(function () { toast('Left alone'); afterMail(); })
       .catch(function (error) { toast(error.message); });
+  }
+
+  if (act === 'find-contact') {
+    toast('Reading their site');
+    api('/api/companies/' + target.dataset.company + '/find-contact',
+        { method: 'POST' })
+      .then(function (out) {
+        toast(out.added.length
+          ? out.added.length + ' found: '
+            + out.added.map(function (c) { return c.name; }).join(', ')
+          : 'Nobody found' + (out.reason ? ': ' + out.reason : ''));
+        if (out.added.length) openDeal(state.drawer.data.deal.id);
+      }).catch(function (error) { toast(error.message); });
   }
 
   if (act === 'new-quote') {

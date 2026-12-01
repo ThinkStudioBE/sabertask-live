@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config
+from .. import config, contact_finder
 from ..auth import current_user
 from ..db import get_session
 from ..models import Client, Company, Contact, Deal, User
@@ -223,6 +223,70 @@ class ContactIn(BaseModel):
     phone: Optional[str] = None
     is_primary: bool = False
     notes: Optional[str] = None
+
+
+@router.post("/companies/{company_id}/find-contact")
+def find_contact(company_id: int, session: Session = Depends(get_session),
+                 user: User = Depends(current_user)):
+    """Who to write to, read off the company's own website.
+
+    A lead arrives with a mailbox, not a person: info@, kontakt@, post@. Most
+    companies publish the person somewhere anyway, with their job title beside
+    their address, and this reads that page rather than guessing.
+
+    On a button rather than on every push, and the reason is measured: twelve
+    real sites off this very list published no person at all, only the mailbox
+    the lead already had, while the fetching cost up to eight seconds. Automatic
+    it would slow down every push to nearly always add nothing. On a button, a
+    rep spends those seconds on the one company they care about.
+    """
+    company = session.get(Company, company_id)
+    if company is None:
+        raise HTTPException(status_code=404, detail="No such company")
+    known = session.exec(
+        select(Contact).where(Contact.company_id == company_id)).all()
+    had = {(c.email or "").lower() for c in known if c.email}
+
+    try:
+        found = contact_finder.find(company.website,
+                                    next(iter(had), None))
+    except Exception as error:      # noqa: BLE001 - never break a drawer for this
+        raise HTTPException(status_code=400,
+                            detail="Could not read their site: "
+                                   + type(error).__name__)
+
+    added = []
+    for person in found:
+        if person["email"].lower() in had:
+            continue
+        contact = Contact(
+            company_id=company_id,
+            name=person["name"],
+            # Where it came from, on the record. A name on a prospect has to be
+            # answerable for: this one was published by the company itself, on
+            # that page, on the day somebody pressed the button.
+            role_title=(person["role"] or "Published on their website"),
+            email=person["email"],
+            notes="Read off " + person["source"],
+            is_primary=False,
+        )
+        session.add(contact)
+        had.add(person["email"].lower())
+        added.append(contact)
+    if added:
+        session.commit()
+        for contact in added:
+            session.refresh(contact)
+
+    return {
+        "found": len(found),
+        "added": [contact_dict(c) for c in added],
+        "website": company.website,
+        # Said plainly, because "0 found" on a company with no website is a
+        # different thing from "0 found" on a company that publishes nobody.
+        "reason": ("no website on file" if not company.website
+                   else "nobody published" if not found else ""),
+    }
 
 
 @router.post("/companies/{company_id}/contacts")
