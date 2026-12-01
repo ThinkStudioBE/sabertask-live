@@ -1202,17 +1202,21 @@ function viewReports() {
 
   html += '<div class="view"><div class="cards-grid">';
 
-  // The industry table first: this is the split the floor is organised around.
-  html += '<div class="panel wide"><h3>By industry, and whose desk it is on</h3>'
-    + '<table class="list"><thead><tr><th>Industry</th><th>Owner</th><th class="num">Open</th>'
+  /* Two cuts of the same deals, because this floor is organised both ways.
+     Industry is what the product is sold into; region is who runs it. What
+     used to sit here was one owner per industry, which is a sentence nobody at
+     Sabertask would say: an industry spans regions, so it spans people. The
+     column now counts them. */
+  html += '<div class="panel wide"><h3>By industry</h3>'
+    + '<table class="list"><thead><tr><th>Industry</th>'
+    + '<th class="num">People</th><th class="num">Open</th>'
     + '<th class="num">Open MRR</th><th class="num">Weighted</th><th class="num">Won</th>'
     + '<th class="num">Won MRR</th><th class="num">Win rate</th></tr></thead><tbody>';
   data.by_segment.forEach(function (row) {
     html += '<tr style="cursor:default">'
       + '<td><div class="seg-cell"><div class="seg-stripe" style="background:' + row.color + '"></div>'
       + '<strong>' + esc(row.label) + '</strong></div></td>'
-      + '<td><div class="owner-cell">' + avatar(row.owner)
-      + '<span>' + esc(row.owner ? row.owner.name : 'unassigned') + '</span></div></td>'
+      + '<td class="num">' + (row.people || '-') + '</td>'
       + '<td class="num">' + row.open_count + '</td>'
       + '<td class="num"><strong>' + money(row.open_mrr) + '</strong></td>'
       + '<td class="num">' + money(row.weighted) + '</td>'
@@ -1220,6 +1224,31 @@ function viewReports() {
       + '<td class="num">' + money(row.won_mrr) + '</td>'
       + '<td class="num">' + (row.win_rate === null ? '-' : row.win_rate + '%') + '</td></tr>';
   });
+  html += '</tbody></table></div>';
+
+  html += '<div class="panel wide"><h3>By region</h3>'
+    + '<div class="co-sub" style="margin:-6px 0 12px">Country for now: that is '
+    + 'the region this app knows. A finer split needs the province on the '
+    + 'company rather than guessed from the town.</div>'
+    + '<table class="list"><thead><tr><th>Region</th>'
+    + '<th class="num">People</th><th class="num">Open</th>'
+    + '<th class="num">Open MRR</th><th class="num">Weighted</th><th class="num">Won</th>'
+    + '<th class="num">Won MRR</th><th class="num">Win rate</th></tr></thead><tbody>';
+  (data.by_country || []).forEach(function (row) {
+    html += '<tr style="cursor:default">'
+      + '<td><strong>' + esc(row.flag) + ' ' + esc(row.label) + '</strong></td>'
+      + '<td class="num">' + (row.people || '-') + '</td>'
+      + '<td class="num">' + row.open_count + '</td>'
+      + '<td class="num"><strong>' + money(row.open_mrr) + '</strong></td>'
+      + '<td class="num">' + money(row.weighted) + '</td>'
+      + '<td class="num">' + row.won_count + '</td>'
+      + '<td class="num">' + money(row.won_mrr) + '</td>'
+      + '<td class="num">' + (row.win_rate === null ? '-' : row.win_rate + '%') + '</td></tr>';
+  });
+  if (!(data.by_country || []).length) {
+    html += '<tr><td colspan="8"><div class="empty">No deals yet, so no region '
+      + 'has numbers.</div></td></tr>';
+  }
   html += '</tbody></table></div>';
 
   // Funnel

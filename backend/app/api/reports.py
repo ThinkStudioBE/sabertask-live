@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
-from .. import config
+from .. import config, settings_store
 from ..auth import current_user
 from ..db import get_session
 from ..models import Client, Company, Deal, StageEvent, User
@@ -57,12 +57,18 @@ def reports(session: Session = Depends(get_session), user: User = Depends(curren
         previous = row
 
     # ---------------------------------------------- the industry breakdown ---
-    # The floor is split by industry, so this is the report people actually
-    # argue about: whose patch is producing and whose is not.
-    owner_by_segment = {}
-    for rep in users:
-        for key in rep_segments(rep):
-            owner_by_segment.setdefault(key, rep)
+    # Per industry, which is the cut everybody asks for. What it deliberately
+    # does NOT do any more is name one owner per industry. This floor is run by
+    # regional managers: a whole industry is never one person's, it is worked
+    # by several people across several regions, and a column claiming otherwise
+    # was answering a question nobody here asks. Who is doing the work shows up
+    # per person in the team table and per region below it.
+    worked_by = {}
+    for deal in deals:
+        company = companies.get(deal.company_id)
+        if company is None or not company.segment or deal.owner_id is None:
+            continue
+        worked_by.setdefault(company.segment, set()).add(deal.owner_id)
 
     by_segment = []
     for seg in config.SEGMENTS:
@@ -76,7 +82,9 @@ def reports(session: Session = Depends(get_session), user: User = Depends(curren
             "label": seg["label"],
             "short": seg["short"],
             "color": seg["color"],
-            "owner": user_dict(owner_by_segment.get(seg["key"])),
+            # How many people have a deal in this industry, rather than who
+            # owns it: an industry spans regions and so spans people.
+            "people": len(worked_by.get(seg["key"], ())),
             "open_count": len(seg_open),
             "open_mrr": sum(deal_mrr(d) for d in seg_open),
             "weighted": sum(deal_weighted(d) for d in seg_open),
@@ -86,6 +94,37 @@ def reports(session: Session = Depends(get_session), user: User = Depends(curren
             "win_rate": round(100.0 * len(seg_won) / decided) if decided else None,
         })
     by_segment.sort(key=lambda r: -r["open_mrr"])
+
+    # ------------------------------------------------------------ regions ---
+    # The cut a regional manager reads first: their own patch. Country for now,
+    # because that is the region this app actually knows; a finer split would
+    # need the provinces to be stored on the company rather than guessed from
+    # the town.
+    by_country = []
+    codes = {}
+    for deal in deals:
+        company = companies.get(deal.company_id)
+        code = (company.country if company else None) or "??"
+        codes.setdefault(code, []).append(deal)
+    for code, own in codes.items():
+        c_open = [d for d in own if d.stage not in {"won", "lost"}]
+        c_won = [d for d in own if d.stage == "won"]
+        c_lost = [d for d in own if d.stage == "lost"]
+        decided = len(c_won) + len(c_lost)
+        people = {d.owner_id for d in own if d.owner_id is not None}
+        by_country.append({
+            "country": code,
+            "label": settings_store.country_label(code, code),
+            "flag": settings_store.country_flag(code),
+            "open_count": len(c_open),
+            "open_mrr": sum(deal_mrr(d) for d in c_open),
+            "weighted": sum(deal_weighted(d) for d in c_open),
+            "won_count": len(c_won),
+            "won_mrr": sum(deal_mrr(d) for d in c_won),
+            "win_rate": round(100.0 * len(c_won) / decided) if decided else None,
+            "people": len(people),
+        })
+    by_country.sort(key=lambda r: -r["open_mrr"])
 
     # --------------------------------------------------------------- team ---
     team = []
@@ -191,6 +230,7 @@ def reports(session: Session = Depends(get_session), user: User = Depends(curren
         },
         "funnel": funnel,
         "by_segment": by_segment,
+        "by_country": by_country,
         "team": team,
         "channels": channels,
         "lost": lost_rows,
