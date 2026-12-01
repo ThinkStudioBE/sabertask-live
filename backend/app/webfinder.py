@@ -226,8 +226,11 @@ def _ask(client, model: str, lead: dict) -> dict:
 # Without it every deal starts on the same starter figure, and a forecast made
 # of the same guess repeated is not a forecast.
 STAFF_SYSTEM = (
-    "You look up how many people one company employs. Search the web once, "
-    "then answer with one JSON object and nothing else:\n"
+    "You look up how many people one company employs. Search the web for "
+    "the company's name and town together with the words for number of "
+    "employees in the language of its country (antal anställda, antall "
+    "ansatte, antal ansatte, henkilöstö, aantal medewerkers, number of "
+    "employees), then answer with one JSON object and nothing else:\n"
     '{"employees": 22, "source": "https://...", "quote": "..."}\n'
     "employees: an exact figure for this company itself, taken from a "
     "business register, its annual accounts or its own website. null when "
@@ -250,6 +253,7 @@ BROKERS = (
     "starofservice.", "yelp.", "bbb.org",
 )
 HEADCOUNT_MODEL = os.getenv("HEADCOUNT_MODEL", DEFAULT_MODEL)
+HEADCOUNT_SEARCHES = int(os.getenv("HEADCOUNT_SEARCHES", "1"))
 
 
 def headcount_enabled() -> bool:
@@ -279,62 +283,88 @@ def headcount(company: dict, client=None) -> Optional[dict]:
     a data broker's. The page is then read back: if it answers and the figure
     is nowhere on it, the figure is dropped.
     """
+    return headcount_explained(company, client)["found"]
+
+
+def headcount_explained(company: dict, client=None) -> dict:
+    """The same lookup, with what the model said and why it was or was not
+    kept: {"found", "answer", "why"}."""
+    out = {"found": None, "answer": None, "why": ""}
     if client is None:
         if not headcount_enabled():
-            return None
+            out["why"] = "no key, or switched off"
+            return out
         try:
             import anthropic
             client = anthropic.Anthropic(
                 api_key=os.getenv("ANTHROPIC_API_KEY").strip(),
                 max_retries=1, timeout=40.0)
-        except Exception:       # noqa: BLE001
-            return None
+        except Exception as error:       # noqa: BLE001
+            out["why"] = type(error).__name__
+            return out
     lead = {"id": 0, "name": company.get("name") or "",
             "street": company.get("street"), "city": company.get("city"),
             "country": company.get("country"),
             "segment": company.get("segment") or "",
             "website": company.get("website"),
             "osm_id": company.get("osm_id") or ""}
-    tool = {"type": "web_search_20250305", "name": "web_search", "max_uses": 1}
+    tool = {"type": "web_search_20250305", "name": "web_search",
+            "max_uses": HEADCOUNT_SEARCHES}
     if lead["country"] and re.fullmatch(r"[A-Z]{2}", lead["country"]):
         tool["user_location"] = {"type": "approximate", "country": lead["country"]}
     try:
         facts = _facts(lead).replace(" (find the contact address)", "")
         response = client.messages.create(
-            model=HEADCOUNT_MODEL, max_tokens=800, system=STAFF_SYSTEM,
+            model=HEADCOUNT_MODEL, max_tokens=1200, system=STAFF_SYSTEM,
             tools=[tool], messages=[{"role": "user", "content": facts}])
         text = "".join(block.text for block in response.content
                        if getattr(block, "type", "") == "text")
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        answer = json.loads(match.group(0)) if match else None
+        # The last object in the answer: the model sometimes thinks aloud
+        # first, and an earlier brace would swallow the real one.
+        answer = None
+        for match in re.finditer(r"\{[^{}]*\}", text, re.DOTALL):
+            try:
+                answer = json.loads(match.group(0))
+            except ValueError:
+                continue
+        out["answer"] = answer if answer is not None else text[-300:]
     except Exception as error:      # noqa: BLE001 - a push must not fail on this
         print("[headcount] " + lead["name"] + ": " + type(error).__name__
               + ": " + str(error)[:120])
-        return None
+        out["why"] = type(error).__name__ + ": " + str(error)[:160]
+        return out
     if not isinstance(answer, dict):
-        return None
+        out["why"] = "no JSON in the answer"
+        return out
     number, source = answer.get("employees"), str(answer.get("source") or "")
     quote = str(answer.get("quote") or "").strip()
     if isinstance(number, bool) or not isinstance(number, int):
-        return None
+        out["why"] = "no exact figure"
+        return out
     if not 1 <= number <= 20000 or not source.startswith("http") or not quote:
-        return None
+        out["why"] = "figure without a page or without its words"
+        return out
     if any(word in source.lower() for word in BROKERS):
-        return None
+        out["why"] = "a data broker's figure"
+        return out
     # The figure has to be in the words it was quoted from, written the way
     # any of these countries writes it: 1650, 1 650, 1.650 or 1,650.
     digits = re.sub(r"(?<=\d)[ .,\u00a0\u202f](?=\d{3})", "", quote)
     if not re.search(r"(?<!\d)" + str(number) + r"(?!\d)", digits):
-        return None
+        out["why"] = "the figure is not in the quoted words"
+        return out
     page = _page_text(source)
     reread = False
     if page and len(page) > 500:
         flat = re.sub(r"(?<=\d)[ .,\u00a0\u202f](?=\d{3})", "", page)
         if not re.search(r"(?<!\d)" + str(number) + r"(?!\d)", flat):
-            return None
+            out["why"] = "the page answers and the figure is not on it"
+            return out
         reread = True
-    return {"employees": number, "source": source, "quote": quote[:200],
-            "reread": reread}
+    out["found"] = {"employees": number, "source": source, "quote": quote[:200],
+                    "reread": reread}
+    out["why"] = "kept"
+    return out
 
 
 def headcount_note(found: dict) -> str:
@@ -420,7 +450,7 @@ def _pipeline_pass() -> None:
     # A dry run on named companies: looks them up and writes down the answer,
     # touching no record. For checking the lookup where the key is.
     if order.get("probe"):
-        tried = [{"company": company.get("name"), "found": headcount(company)}
+        tried = [dict(headcount_explained(company), company=company.get("name"))
                  for company in order["probe"][:10] if isinstance(company, dict)]
         _write(PIPELINE_KEY, {"state": "probed", "results": tried})
         return
