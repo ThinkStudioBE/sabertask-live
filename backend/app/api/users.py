@@ -118,6 +118,9 @@ def list_users(session: Session = Depends(get_session),
         "invite_domains": invites.domains(),
         "mail_ready": mailer.configured(),
         "mail_from": mailer.sender(),
+        # What the test field starts out holding: the address of whoever is
+        # looking at the screen.
+        "me_email": user.email,
         "segments": [{"key": s["key"], "label": s["short"]} for s in config.SEGMENTS],
         # Industries with nobody on them: their leads arrive unassigned.
         "orphans": [config.SEGMENT_SHORT.get(k, k)
@@ -202,17 +205,29 @@ def resend(user_id: int, session: Session = Depends(get_session),
     return {"user": account_dict(user, _claims(session)), "invited": True}
 
 
+class MailTest(BaseModel):
+    to: str = ""
+
+
 @router.post("/users/mail-test")
-def mail_test(session: Session = Depends(get_session),
+def mail_test(payload: MailTest = MailTest(),
+              session: Session = Depends(get_session),
               boss: User = Depends(manager_only)):
-    """Prove the mail pipe, to the manager's own address and nowhere else.
+    """Prove the mail pipe. Creates nothing and changes no account.
 
     A deployment with no key, a wrong key or an unverified sending domain looks
     exactly like a working one until somebody invites a colleague who then
-    never appears. This answers it in one click and creates nothing.
+    never appears. This answers it in one click.
+
+    The address defaults to the manager's own and can be typed over, because
+    whoever is checking a deployment is not always reading the mailbox they
+    signed in with. What keeps that from being a mail cannon is in invites.py:
+    the mail carries no link that grants anything, it names who asked for it,
+    and there is a floor on how often it can go out.
     """
     try:
-        return {"sent": invites.send_test(boss), "from": mailer.sender()}
+        return {"sent": invites.send_test(boss, payload.to),
+                "from": mailer.sender()}
     except invites.InviteError as error:
         raise HTTPException(status_code=400, detail=str(error))
 

@@ -255,24 +255,28 @@ def compose(user: User, inviter: Optional[User], url: str) -> Tuple[str, str, st
     return subject, text, html
 
 
-def compose_test(to_user: User) -> Tuple[str, str, str]:
-    """A mail that proves mail works, to the person who asked for it.
+def compose_test(asked_by: User, to: str) -> Tuple[str, str, str]:
+    """A mail that proves mail works.
 
     Worth having its own button: a deployment with no key, a wrong key or an
     unverified sending domain looks exactly like a working one right up to the
     moment somebody invites a colleague who then never appears. This answers
     that in one click, before anybody's first day depends on it.
+
+    It names who asked for it, because the address can be one somebody typed:
+    whoever receives it should be able to see why, without having to guess.
     """
     base = config.PUBLIC_URL.rstrip("/")
-    first = to_user.name.split()[0] if to_user.name.split() else "there"
+    first = asked_by.name.split()[0] if asked_by.name.split() else "there"
     subject = "Sabertask Sales can send mail"
 
     text = "\n".join([
-        "Hi " + first + ",",
+        "Hi,",
         "",
-        "This is a test, sent because you pressed the button on the Team "
-        "screen. It means invitations will reach your colleagues: the key is "
-        "right, the sending domain is accepted and the mail left the server.",
+        "This is a test, sent to " + to + " because " + asked_by.name
+        + " pressed the test button on the Team screen. It means invitations "
+          "will reach their colleagues: the key is right, the sending domain "
+          "is accepted and the mail left the server.",
         "",
         "Sent from: " + mailer.sender(),
         "Invitations go to: "
@@ -283,10 +287,12 @@ def compose_test(to_user: User) -> Tuple[str, str, str]:
 
     inner = """      <tr><td style="padding:24px 34px 30px;__SANS__">
         <h1 style="margin:0 0 14px;font-size:21px;line-height:1.3;color:#0a0f18;
-                   font-weight:700;">Mail works, __FIRST__</h1>
+                   font-weight:700;">Mail works</h1>
         <p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#3f4a5a;">
-          You pressed the test button on the Team screen and this arrived, so
-          invitations will reach your colleagues too: the key is right, the
+          <strong style="color:#0a0f18;">__WHO__</strong> pressed the test
+          button on the Team screen and asked for this to go to
+          <strong style="color:#0a0f18;">__TO__</strong>. It arrived, so
+          invitations will reach their colleagues too: the key is right, the
           sending domain is accepted, and the mail left the server.
         </p>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
@@ -299,9 +305,12 @@ def compose_test(to_user: User) -> Tuple[str, str, str]:
         </table>
       </td></tr>"""
 
-    html = _frame(subject, inner, "You asked for this one yourself.")
+    html = _frame(subject, inner,
+                  "Somebody signed in to this installation asked for this "
+                  "test. Nothing was created and no account was changed.")
     for zoek, waarde in (("__SANS__", SANS), ("__BASE__", base),
-                         ("__FIRST__", first), ("__FROM__", mailer.sender()),
+                         ("__FIRST__", first), ("__WHO__", asked_by.name),
+                         ("__TO__", to), ("__FROM__", mailer.sender()),
                          ("__DOMAINS__",
                           " and ".join("@" + d for d in domains()))):
         html = html.replace(zoek, waarde)
@@ -324,16 +333,34 @@ def send(session: Session, user: User, inviter: Optional[User]) -> str:
     return user.email
 
 
-def send_test(to_user: User) -> str:
-    """The test mail, to the address of whoever pressed the button and nowhere
-    else. Never to a typed-in address: a send-to-anyone button on a signed-in
-    screen is a spam cannon with a login."""
+# A signed-in screen that will mail anybody is a spam cannon with a login, so
+# the test is kept deliberately dull: it carries no link that grants anything,
+# it names who asked for it, and it cannot be fired in a stream. One every
+# half minute is plenty for somebody checking whether their key works.
+TEST_EVERY = 30
+_last_test = {"at": 0.0}
+
+
+def send_test(asked_by: User, to: str = "") -> str:
+    """The test mail. Defaults to the address of whoever pressed the button; a
+    typed address is allowed, because the person checking a deployment is not
+    always reading the mailbox they signed in with."""
     if not mailer.configured():
         raise InviteError("This server cannot send mail yet: RESEND_API_KEY is "
                           "not set.")
-    subject, text, html = compose_test(to_user)
+    to = normalise(to) or asked_by.email
+    if to.count("@") != 1 or to.startswith("@") or to.endswith("@") \
+            or " " in to or "." not in to.rsplit("@", 1)[1]:
+        raise InviteError("That is not an email address.")
+    waited = time.time() - _last_test["at"]
+    if waited < TEST_EVERY:
+        raise InviteError("A test went out " + str(int(waited))
+                          + " seconds ago. Give it "
+                          + str(TEST_EVERY - int(waited)) + " more.")
+    subject, text, html = compose_test(asked_by, to)
     try:
-        mailer.deliver(to_user.email, subject, text, html=html)
+        mailer.deliver(to, subject, text, html=html, reply_to=asked_by.email)
     except mailer.MailError as error:
         raise InviteError(str(error))
-    return to_user.email
+    _last_test["at"] = time.time()
+    return to

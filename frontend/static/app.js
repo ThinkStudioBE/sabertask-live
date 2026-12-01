@@ -651,11 +651,14 @@ function teamPanel() {
     });
     html += '</div>'
       + '<div class="set-add" style="margin-top:4px">'
-      + '<button class="btn sm" data-act="mail-test">Send a test mail to '
-      + 'myself</button>'
-      + '<span class="co-sub" style="margin:0;align-self:center">from '
-      + esc(data.mail_from || '') + '</span>'
+      + '<input id="u-test" class="set-inp" style="flex:1;min-width:200px" '
+      + 'type="email" autocomplete="off" value="' + esc(data.me_email || '')
+      + '">'
+      + '<button class="btn sm" data-act="mail-test">Send a test mail</button>'
       + '</div>'
+      + '<div class="co-sub" style="margin-bottom:9px">Proves the mail works '
+      + 'without creating anything. Sent from ' + esc(data.mail_from || '')
+      + '.</div>'
       + '<div class="co-sub">Only ' + domains.map(esc).join(' and ')
       + ' addresses can be invited: this is a login to your own pipeline. '
       + 'Leave the industries empty for a manager.</div>'
@@ -1889,8 +1892,9 @@ document.addEventListener('click', function (event) {
   }
 
   if (act === 'mail-test') {
-    toast('Sending a test to your own address');
-    api('/api/users/mail-test', { method: 'POST' })
+    var naarWie = document.getElementById('u-test').value.trim();
+    toast('Sending a test to ' + (naarWie || 'your own address'));
+    api('/api/users/mail-test', { method: 'POST', body: { to: naarWie } })
       .then(function (out) { toast('Sent to ' + out.sent + ' from ' + out.from); })
       .catch(function (error) { toast(error.message); });
   }
