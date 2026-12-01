@@ -261,8 +261,13 @@ function renderDesk() {
   var html = '<span class="desk-label">Regions</span>';
   (state.meta.region_desk || []).forEach(function (row) {
     var on = state.country === row.code;
+    // Pressing the chosen country again lets go of it, so the title says
+    // which of the two a click is about to do.
     html += '<button class="desk-pill' + (on ? ' on' : '') + '" data-region="'
-      + esc(row.code) + '" title="' + esc(row.label) + '">'
+      + esc(row.code) + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="'
+      + esc(on ? 'Showing ' + row.label + ' only. Click to show every region again.'
+               : 'Show ' + row.label + ' only') + '">'
+      + (on ? '<span class="pick-mark" aria-hidden="true">\u2713</span>' : '')
       + '<span class="seg">' + esc(row.flag) + ' ' + esc(row.label) + '</span>'
       + '<span class="rep">'
       + esc(row.owner ? row.owner.name.split(' ')[0] : 'nobody') + '</span>'
@@ -272,7 +277,21 @@ function renderDesk() {
   if (state.country) {
     html += '<button class="btn ghost sm" data-region="">Clear</button>';
   }
-  document.getElementById('desk').innerHTML = html;
+  var desk = document.getElementById('desk');
+  desk.innerHTML = html;
+  // With one region chosen the others step back, so the chosen one is the
+  // only thing on the strip at full strength.
+  desk.classList.toggle('has-pick', !!state.country);
+  // On a narrow screen the strip scrolls sideways, and a chosen region that
+  // sits off the edge would leave a row of faded pills and no sign of why.
+  var chosen = desk.querySelector('.desk-pill.on');
+  if (chosen) {
+    var strip = desk.getBoundingClientRect();
+    var pill = chosen.getBoundingClientRect();
+    if (pill.left < strip.left + 8 || pill.right > strip.right - 8) {
+      desk.scrollLeft += pill.left - strip.left - 70;
+    }
+  }
 }
 
 function segFilter() {
@@ -1956,7 +1975,10 @@ document.addEventListener('click', function (event) {
   if (target.dataset.nav) { go(target.dataset.nav); return; }
 
   if (target.dataset.region !== undefined && !target.dataset.act) {
-    state.country = target.dataset.region;
+    // The same pill a second time lets go of the region. `Clear` carries an
+    // empty code, so it lands on the same line.
+    state.country = state.country === target.dataset.region
+      ? '' : target.dataset.region;
     load();
     return;
   }

@@ -128,6 +128,11 @@ SEAT_TIERS = [
 # None and the deal is created with the starter figure marked as an estimate,
 # because a forecast built on a number nobody checked is worse than a forecast
 # that admits what it is.
+# The order the regions stand in across the top of every screen: Sabertask's
+# home markets first, then the two across the Atlantic, then the Low Countries.
+# A country somebody adds later goes after these, in the order it was added.
+REGION_ORDER = ["DK", "SE", "NO", "FI", "US", "CA", "BE", "NL"]
+
 # Two headcounts are not a crew. A public body's payroll counts teachers,
 # nurses and clerks, of whom a handful work in the field, so it says nothing
 # about seats. And a group of four thousand does not start on four thousand

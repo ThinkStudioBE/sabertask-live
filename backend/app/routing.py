@@ -83,7 +83,11 @@ def region_desk(session: Session):
     reps = [rep for rep in session.exec(select(User)).all() if rep.active]
     reps.sort(key=lambda rep: rep.id or 0)
     desk = []
-    for code in settings_store.country_codes():
+    place = {code: index for index, code in enumerate(config.REGION_ORDER)}
+    # `sorted` keeps what it cannot place in the order it already had.
+    codes = sorted(settings_store.country_codes(),
+                   key=lambda code: place.get(code, len(place)))
+    for code in codes:
         covering = [rep for rep in reps if code in rep_regions(rep)]
         desk.append({
             "code": code,
