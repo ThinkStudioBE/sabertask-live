@@ -650,6 +650,12 @@ function teamPanel() {
         + esc(seg.key) + '"> ' + esc(seg.label) + '</label>';
     });
     html += '</div>'
+      + '<div class="set-add" style="margin-top:4px">'
+      + '<button class="btn sm" data-act="mail-test">Send a test mail to '
+      + 'myself</button>'
+      + '<span class="co-sub" style="margin:0;align-self:center">from '
+      + esc(data.mail_from || '') + '</span>'
+      + '</div>'
       + '<div class="co-sub">Only ' + domains.map(esc).join(' and ')
       + ' addresses can be invited: this is a login to your own pipeline. '
       + 'Leave the industries empty for a manager.</div>'
@@ -1880,6 +1886,13 @@ document.addEventListener('click', function (event) {
         : 'Account made, but the mail did not go: ' + out.problem);
       return refreshMeta();
     }).catch(function (error) { toast(error.message); });
+  }
+
+  if (act === 'mail-test') {
+    toast('Sending a test to your own address');
+    api('/api/users/mail-test', { method: 'POST' })
+      .then(function (out) { toast('Sent to ' + out.sent + ' from ' + out.from); })
+      .catch(function (error) { toast(error.message); });
   }
 
   if (act === 'user-invite') {

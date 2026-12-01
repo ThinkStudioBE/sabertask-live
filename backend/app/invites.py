@@ -134,6 +134,48 @@ def _desks(user: User) -> str:
     return ", ".join(labels[:-1]) + " and " + labels[-1]
 
 
+def _frame(title: str, inner: str, footnote: str) -> str:
+    """The card every mail from here sits in.
+
+    Tables and inline styles, because that is what mail clients render, and one
+    frame rather than two so the test mail cannot drift away from the real one.
+    The logo is served from this installation, which is reachable without
+    signing in, so it loads wherever images are allowed; every mail also reads
+    on its own for the clients that block them.
+    """
+    return """<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title></head>
+<body style="margin:0;padding:0;background:#f9fafb;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+       style="background:#f9fafb;padding:32px 16px;">
+  <tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+           style="max-width:520px;background:#ffffff;border:1px solid #d5dae2;
+                  border-radius:14px;overflow:hidden;">
+      <tr><td style="padding:30px 34px 0;">
+        <img src="__BASE__/assets/sabertask-logo.png" alt="Sabertask"
+             width="150" height="36"
+             style="display:block;border:0;width:150px;height:36px;">
+      </td></tr>
+__INNER__
+    </table>
+    <p style="max-width:520px;margin:16px auto 0;font-family:-apple-system,
+              BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+              font-size:11.5px;line-height:1.6;color:#94a3b8;text-align:center;">
+      Sent by Sabertask Sales. __FOOT__
+    </p>
+  </td></tr>
+</table>
+</body></html>""".replace("__TITLE__", title).replace(
+        "__INNER__", inner).replace("__FOOT__", footnote)
+
+
+SANS = ("font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,"
+        "Helvetica,Arial,sans-serif;")
+
+
 def compose(user: User, inviter: Optional[User], url: str) -> Tuple[str, str, str]:
     """(subject, plain text, html). Both bodies say the same thing: a mail
     client that refuses HTML, and there are still a few, should not leave
@@ -163,28 +205,7 @@ def compose(user: User, inviter: Optional[User], url: str) -> Tuple[str, str, st
         base,
     ])
 
-    # Tables and inline styles, because that is what mail clients render. The
-    # logo is served from this installation, which is reachable without signing
-    # in, so it loads in a mail client that allows images; the heading reads
-    # on its own for the ones that block them.
-    html = """<!doctype html>
-<html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>__SUBJECT__</title></head>
-<body style="margin:0;padding:0;background:#f9fafb;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-       style="background:#f9fafb;padding:32px 16px;">
-  <tr><td align="center">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-           style="max-width:520px;background:#ffffff;border:1px solid #d5dae2;
-                  border-radius:14px;overflow:hidden;">
-      <tr><td style="padding:30px 34px 0;">
-        <img src="__BASE__/assets/sabertask-logo.png" alt="Sabertask"
-             width="150" height="36"
-             style="display:block;border:0;width:150px;height:36px;">
-      </td></tr>
-      <tr><td style="padding:24px 34px 0;font-family:-apple-system,BlinkMacSystemFont,
-                     'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    inner = """      <tr><td style="padding:24px 34px 0;__SANS__">
         <h1 style="margin:0 0 14px;font-size:21px;line-height:1.3;color:#0a0f18;
                    font-weight:700;">Your account is ready, __FIRST__</h1>
         <p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#3f4a5a;">
@@ -199,15 +220,13 @@ def compose(user: User, inviter: Optional[User], url: str) -> Tuple[str, str, st
         <table role="presentation" cellpadding="0" cellspacing="0" border="0">
           <tr><td style="background:#4462f8;border-radius:9px;">
             <a href="__URL__"
-               style="display:inline-block;padding:13px 26px;font-family:-apple-system,
-                      BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+               style="display:inline-block;padding:13px 26px;__SANS__
                       font-size:15px;font-weight:600;color:#ffffff;
                       text-decoration:none;">Choose your password</a>
           </td></tr>
         </table>
       </td></tr>
-      <tr><td style="padding:26px 34px 0;font-family:-apple-system,BlinkMacSystemFont,
-                     'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+      <tr><td style="padding:26px 34px 0;__SANS__">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
                style="background:#f9fafb;border-radius:10px;">
           <tr><td style="padding:14px 16px;font-size:13.5px;line-height:1.7;color:#3f4a5a;">
@@ -216,29 +235,75 @@ def compose(user: User, inviter: Optional[User], url: str) -> Tuple[str, str, st
           </td></tr>
         </table>
       </td></tr>
-      <tr><td style="padding:20px 34px 30px;font-family:-apple-system,BlinkMacSystemFont,
-                     'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+      <tr><td style="padding:20px 34px 30px;__SANS__">
         <p style="margin:0;font-size:12.5px;line-height:1.65;color:#64748b;">
           The link works once and runs out after seven days. If it has expired,
           ask __WHO__ to send another one. If the button does nothing, paste
           this into your browser:<br>
           <span style="color:#4462f8;word-break:break-all;">__URL__</span>
         </p>
-      </td></tr>
-    </table>
-    <p style="max-width:520px;margin:16px auto 0;font-family:-apple-system,
-              BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
-              font-size:11.5px;line-height:1.6;color:#94a3b8;text-align:center;">
-      Sent by Sabertask Sales. If you were not expecting this, ignore it: the
-      account cannot be signed into until somebody sets a password on it.
-    </p>
-  </td></tr>
-</table>
-</body></html>"""
-    for zoek, waarde in (("__SUBJECT__", subject), ("__BASE__", base),
+      </td></tr>"""
+
+    html = _frame(subject, inner,
+                  "If you were not expecting this, ignore it: the account "
+                  "cannot be signed into until somebody sets a password on it.")
+    for zoek, waarde in (("__SANS__", SANS), ("__BASE__", base),
                          ("__FIRST__", first), ("__WHO__", who),
                          ("__URL__", url), ("__EMAIL__", user.email),
                          ("__DESKS__", desks)):
+        html = html.replace(zoek, waarde)
+    return subject, text, html
+
+
+def compose_test(to_user: User) -> Tuple[str, str, str]:
+    """A mail that proves mail works, to the person who asked for it.
+
+    Worth having its own button: a deployment with no key, a wrong key or an
+    unverified sending domain looks exactly like a working one right up to the
+    moment somebody invites a colleague who then never appears. This answers
+    that in one click, before anybody's first day depends on it.
+    """
+    base = config.PUBLIC_URL.rstrip("/")
+    first = to_user.name.split()[0] if to_user.name.split() else "there"
+    subject = "Sabertask Sales can send mail"
+
+    text = "\n".join([
+        "Hi " + first + ",",
+        "",
+        "This is a test, sent because you pressed the button on the Team "
+        "screen. It means invitations will reach your colleagues: the key is "
+        "right, the sending domain is accepted and the mail left the server.",
+        "",
+        "Sent from: " + mailer.sender(),
+        "Invitations go to: "
+        + " and ".join("@" + d for d in domains()) + " addresses only.",
+        "",
+        base,
+    ])
+
+    inner = """      <tr><td style="padding:24px 34px 30px;__SANS__">
+        <h1 style="margin:0 0 14px;font-size:21px;line-height:1.3;color:#0a0f18;
+                   font-weight:700;">Mail works, __FIRST__</h1>
+        <p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#3f4a5a;">
+          You pressed the test button on the Team screen and this arrived, so
+          invitations will reach your colleagues too: the key is right, the
+          sending domain is accepted, and the mail left the server.
+        </p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+               style="background:#f9fafb;border-radius:10px;">
+          <tr><td style="padding:14px 16px;font-size:13.5px;line-height:1.7;color:#3f4a5a;">
+            Sent from <strong style="color:#0a0f18;">__FROM__</strong><br>
+            Invitations go to <strong style="color:#0a0f18;">__DOMAINS__</strong>
+            addresses only
+          </td></tr>
+        </table>
+      </td></tr>"""
+
+    html = _frame(subject, inner, "You asked for this one yourself.")
+    for zoek, waarde in (("__SANS__", SANS), ("__BASE__", base),
+                         ("__FIRST__", first), ("__FROM__", mailer.sender()),
+                         ("__DOMAINS__",
+                          " and ".join("@" + d for d in domains()))):
         html = html.replace(zoek, waarde)
     return subject, text, html
 
@@ -257,3 +322,18 @@ def send(session: Session, user: User, inviter: Optional[User]) -> str:
     except mailer.MailError as error:
         raise InviteError(str(error))
     return user.email
+
+
+def send_test(to_user: User) -> str:
+    """The test mail, to the address of whoever pressed the button and nowhere
+    else. Never to a typed-in address: a send-to-anyone button on a signed-in
+    screen is a spam cannon with a login."""
+    if not mailer.configured():
+        raise InviteError("This server cannot send mail yet: RESEND_API_KEY is "
+                          "not set.")
+    subject, text, html = compose_test(to_user)
+    try:
+        mailer.deliver(to_user.email, subject, text, html=html)
+    except mailer.MailError as error:
+        raise InviteError(str(error))
+    return to_user.email

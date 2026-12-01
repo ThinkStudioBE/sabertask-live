@@ -202,6 +202,21 @@ def resend(user_id: int, session: Session = Depends(get_session),
     return {"user": account_dict(user, _claims(session)), "invited": True}
 
 
+@router.post("/users/mail-test")
+def mail_test(session: Session = Depends(get_session),
+              boss: User = Depends(manager_only)):
+    """Prove the mail pipe, to the manager's own address and nowhere else.
+
+    A deployment with no key, a wrong key or an unverified sending domain looks
+    exactly like a working one until somebody invites a colleague who then
+    never appears. This answers it in one click and creates nothing.
+    """
+    try:
+        return {"sent": invites.send_test(boss), "from": mailer.sender()}
+    except invites.InviteError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 class EditUser(BaseModel):
     name: Optional[str] = None
     title: Optional[str] = None
