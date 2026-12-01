@@ -19,10 +19,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import after_push, config, mailbox, outreach, settings_store
+from .. import after_push, config, mail_design, mailbox, outreach, settings_store
 from ..auth import current_user
 from ..db import get_session
-from ..models import Company, Contact, Deal, MailDraft, Note, User
+from ..models import Company, Contact, Deal, MailDraft, Mailbox, Note, User
 from ..outreach import draft_for
 from ..serializers import deal_mrr
 from .deals import apply_standard_step, log_stage_event
@@ -333,6 +333,29 @@ _sending = set()
 _sending_lock = threading.Lock()
 
 
+@router.post("/mail/{deal_id}/render")
+def render_mail(deal_id: int, payload: SendIn,
+                session: Session = Depends(get_session),
+                user: User = Depends(current_user)):
+    """The mail as the prospect will get it, from the text in the editor now
+    and signed by whoever is looking: the person who would press Send. For the
+    preview, and for the mail program when no mailbox is connected."""
+    deal, company = _deal_and_company(session, deal_id)
+    draft = session.exec(
+        select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
+    subject = payload.subject if payload.subject is not None else (draft.subject if draft else "")
+    body = payload.body if payload.body is not None else (draft.body if draft else "")
+    box = session.get(Mailbox, user.id)
+    address = box.email if box else user.email
+    html, text, card = mail_design.render(session, user, address, subject, body)
+    contact = _contact_for(session, company.id, deal)
+    return {"html": html, "text": text, "subject": subject,
+            "from_name": card["name"], "from_address": address,
+            "from_connected": box is not None,
+            "to": (draft.to_email if draft and draft.to_email else
+                   (contact.email if contact else None))}
+
+
 @router.post("/mail/{deal_id}/send")
 def send_mail(deal_id: int, payload: SendIn,
               session: Session = Depends(get_session),
@@ -375,13 +398,18 @@ def send_mail(deal_id: int, payload: SendIn,
                             "mailbox on file, so there is nowhere to send it.")
     name = draft.to_name or (contact.name if contact else None)
 
+    # The letter as it goes out: the text, signed by whoever pressed Send.
+    box = session.get(Mailbox, user.id)
+    html, text, _card = mail_design.render(
+        session, user, box.email if box else user.email, draft.subject, draft.body)
+
     with _sending_lock:
         if deal.id in _sending:
             raise HTTPException(status_code=409, detail="This mail is already "
                                 "being sent.")
         _sending.add(deal.id)
     try:
-        sent = mailbox.send(session, user, to, name, draft.subject, draft.body)
+        sent = mailbox.send(session, user, to, name, draft.subject, text, html)
     except mailbox.MailboxError as problem:
         raise HTTPException(status_code=400, detail=str(problem))
     finally:

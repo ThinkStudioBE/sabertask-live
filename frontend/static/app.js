@@ -1307,35 +1307,6 @@ function mailEditor(row) {
   return html;
 }
 
-/* The mail as the prospect will get it: from whom, to whom, the subject and
-   the text exactly as it stands in the editor now, edits not yet saved
-   included. A plain-text mail, which is what goes out, so no styling is
-   added that the prospect would not see. */
-function previewParts() {
-  var me = (state.meta && state.meta.me) || {};
-  var box = myMailbox();
-  var subjectEl = document.getElementById('mail-subject');
-  var bodyEl = document.getElementById('mail-body');
-  var head = document.querySelector('.mail-head');
-  var toName = head ? (head.querySelector('.mail-to') || {}).textContent || '' : '';
-  toName = toName.replace(/^To\s+/, '');
-  var toAddress = head ? ((head.querySelector('.co-sub') || {}).textContent || '').trim() : '';
-  var person = toName && !/^(main contact|nobody yet)$/i.test(toName);
-  return {
-    subject: subjectEl ? subjectEl.value : '',
-    body: bodyEl ? bodyEl.value : '',
-    fromName: me.name || '',
-    fromAddress: box.connected ? box.email : (me.email || ''),
-    initials: me.initials || '',
-    color: me.color || '#4462f8',
-    to: person ? toName + ' <' + toAddress + '>' : toAddress,
-    toLabel: person ? toName : toAddress,
-    note: box.connected ? '' : 'Your mailbox is not connected, so Send opens '
-      + 'this in your own mail program and it leaves from whichever address '
-      + 'that program uses.'
-  };
-}
-
 /* Whether this user can send from here, and as whom. Read off /api/meta, so
    it is the same answer on every screen. */
 function myMailbox() {
@@ -1745,7 +1716,10 @@ function dealDrawer(payload) {
     + (deal.website ? webLink(deal.website) + ' ' : '')
     + mapsLink({ name: deal.company, city: deal.city })
     + hubspotLink(deal.hubspot_id) + '</span></div></div>'
-    + '<button class="btn ghost sm" data-act="close-drawer">Close</button></div>'
+    + '<div class="drawer-acts">'
+    + (deal.stage === 'won' ? '' : '<button class="btn ghost sm danger" data-act="deal-delete" '
+      + 'data-id="' + deal.id + '" data-name="' + esc(deal.company || deal.title || '') + '">Delete</button>')
+    + '<button class="btn ghost sm" data-act="close-drawer">Close</button></div></div>'
     + '<div class="sub" style="margin:12px 0 0;align-items:center">'
     + '<select data-act="stage" style="padding:6px 10px;border:1px solid var(--line);border-radius:8px">'
     + option(state.meta.stages.concat(state.meta.extra_stages), deal.stage) + '</select>'
@@ -2639,6 +2613,21 @@ document.addEventListener('click', function (event) {
     }
   }
 
+  if (act === 'deal-delete') {
+    if (!window.confirm('Delete ' + (target.dataset.name || 'this deal') + '?\n\n'
+        + 'The deal goes, with its mail, notes and tasks. The company goes too '
+        + 'when nothing else hangs on it, and the lead is marked as not a fit, '
+        + 'so a search does not offer it again. This cannot be undone.')) return;
+    api('/api/deals/' + target.dataset.id, { method: 'DELETE' })
+      .then(function () {
+        toast('Deleted');
+        state.drawer = null;
+        closeDrawer();
+        load();
+      }).catch(function (error) { toast(error.message); });
+    return;
+  }
+
   if (act === 'setup-open') {
     state.focusPanel = target.dataset.panel || '';
     go('settings');
@@ -2646,22 +2635,39 @@ document.addEventListener('click', function (event) {
   }
 
   if (act === 'mail-preview') {
-    var pv = previewParts();
-    var pop = document.createElement('div');
-    pop.className = 'mail-preview-scrim';
-    pop.innerHTML = '<div class="mail-preview" role="dialog" aria-label="Preview of the mail">'
-      + '<div class="mp-bar"><span>Preview: how ' + esc(pv.toLabel) + ' sees it</span>'
-      + '<button class="btn sm" data-act="mail-preview-close">Close</button></div>'
-      + '<div class="mp-head">'
-      + '<div class="mp-subject">' + esc(pv.subject || '(no subject)') + '</div>'
-      + '<div class="mp-from"><span class="avatar" style="background:' + esc(pv.color) + '">'
-      + esc(pv.initials) + '</span><div><strong>' + esc(pv.fromName) + '</strong> '
-      + '<span class="mp-addr">&lt;' + esc(pv.fromAddress) + '&gt;</span>'
-      + '<div class="mp-addr">to ' + esc(pv.to) + '</div></div></div></div>'
-      + '<div class="mp-body">' + esc(pv.body) + '</div>'
-      + (pv.note ? '<div class="mp-note">' + esc(pv.note) + '</div>' : '')
-      + '</div>';
-    document.body.appendChild(pop);
+    var previewSubject = document.getElementById('mail-subject');
+    var previewBody = document.getElementById('mail-body');
+    api('/api/mail/' + mailDeal() + '/render', { method: 'POST', body: {
+      subject: previewSubject ? previewSubject.value : null,
+      body: previewBody ? previewBody.value : null
+    } }).then(function (out) {
+      var me = (state.meta && state.meta.me) || {};
+      var pop = document.createElement('div');
+      pop.className = 'mail-preview-scrim';
+      pop.innerHTML = '<div class="mail-preview" role="dialog" aria-label="Preview of the mail">'
+        + '<div class="mp-bar"><span>Preview: how ' + esc(out.to || 'the prospect')
+        + ' sees it</span><button class="btn sm" data-act="mail-preview-close">Close</button></div>'
+        + '<div class="mp-head">'
+        + '<div class="mp-subject">' + esc(out.subject || '(no subject)') + '</div>'
+        + '<div class="mp-from"><span class="avatar" style="background:' + esc(me.color || '#4462f8')
+        + '">' + esc(me.initials || '') + '</span><div><strong>' + esc(out.from_name) + '</strong> '
+        + '<span class="mp-addr">&lt;' + esc(out.from_address) + '&gt;</span>'
+        + '<div class="mp-addr">to ' + esc(out.to || '') + '</div></div></div></div>'
+        + '<iframe class="mp-frame" title="The mail" sandbox="allow-same-origin allow-popups"></iframe>'
+        + (out.from_connected ? '' : '<div class="mp-note">Your mailbox is not connected, '
+          + 'so Send opens this in your own mail program as plain text, with the same '
+          + 'signature in words, and it leaves from the address that program uses.</div>')
+        + '</div>';
+      document.body.appendChild(pop);
+      var frame = pop.querySelector('.mp-frame');
+      frame.srcdoc = out.html;
+      // As tall as the mail, so it reads like an inbox and not a box in a box.
+      frame.addEventListener('load', function () {
+        try {
+          frame.style.height = (frame.contentDocument.body.scrollHeight + 8) + 'px';
+        } catch (error) { /* a sandboxed frame may refuse; the default height stands */ }
+      });
+    }).catch(function (error) { toast(error.message); });
   }
 
   if (act === 'mail-preview-close') {
@@ -2702,9 +2708,14 @@ document.addEventListener('click', function (event) {
       body: { subject: subjectText, body: bodyText } })
       .catch(function () { return null; })
       .then(function () {
+        return api('/api/mail/' + dealId + '/render', { method: 'POST',
+          body: { subject: subjectText, body: bodyText } })
+          .catch(function () { return { text: bodyText }; });
+      })
+      .then(function (out) {
         window.location.href = 'mailto:' + encodeURIComponent(toAddress)
           + '?subject=' + encodeURIComponent(subjectText)
-          + '&body=' + encodeURIComponent(bodyText);
+          + '&body=' + encodeURIComponent(out.text || bodyText);
         setTimeout(function () {
           if (!window.confirm('Did the mail go out to ' + toAddress + '?\n\n'
               + 'Press OK once you have sent it from your mail program, and it '

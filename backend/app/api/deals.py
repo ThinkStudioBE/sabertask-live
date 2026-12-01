@@ -8,10 +8,10 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from .. import config, hubspot_sync
-from ..auth import current_user
+from ..auth import current_user, is_admin
 from ..db import get_session
-from ..models import (Client, Company, Contact, Deal, MailDraft, Note, StageEvent,
-                      Task, User)
+from ..models import (Client, Company, Contact, Deal, Lead, MailDraft, Note,
+                      Quote, StageEvent, Task, User)
 from ..routing import owner_for
 from ..serializers import (
     contact_dict, deal_dict, deal_mrr, note_dict, plan_for, total_seats, user_dict,
@@ -351,6 +351,59 @@ class DealPatch(BaseModel):
     lost_reason: Optional[str] = None
     lost_reason_note: Optional[str] = None
     notes: Optional[str] = None
+
+
+@router.delete("/deals/{deal_id}")
+def delete_deal(deal_id: int, session: Session = Depends(get_session),
+                user: User = Depends(current_user)):
+    """Takes a deal off the board for good, with everything written on it.
+
+    The company goes with it when nothing else hangs on it, and the lead it
+    came from is marked as not a fit rather than put back on the review list:
+    deleting a deal is a judgement about the company, and a search next week
+    should not offer it again. A deal that became a client is refused: a
+    paying customer is not removed from a button on a prospect.
+
+    Anything that already went to the customer's CRM stays there; that is
+    theirs to delete.
+    """
+    deal = session.get(Deal, deal_id)
+    if deal is None:
+        raise HTTPException(status_code=404, detail="No such deal")
+    if not (is_admin(user) or deal.owner_id == user.id):
+        raise HTTPException(status_code=403, detail="Only the owner of the deal "
+                            "or an admin can delete it.")
+    if session.exec(select(Client).where(Client.deal_id == deal.id)).first():
+        raise HTTPException(status_code=400, detail="This deal is a client now. "
+                            "Clients are not deleted from here.")
+
+    company_id = deal.company_id
+    for model in (StageEvent, Note, Quote, MailDraft):
+        for row in session.exec(select(model).where(model.deal_id == deal.id)).all():
+            session.delete(row)
+    for task in session.exec(select(Task).where(Task.deal_id == deal.id)).all():
+        session.delete(task)
+    session.delete(deal)
+    session.commit()
+
+    company_gone = False
+    company = session.get(Company, company_id) if company_id else None
+    if company is not None:
+        others = session.exec(select(Deal).where(Deal.company_id == company.id)).first()
+        client = session.exec(select(Client).where(Client.company_id == company.id)).first()
+        if others is None and client is None:
+            for lead in session.exec(select(Lead).where(Lead.company_id == company.id)).all():
+                lead.status = "dismissed"
+                lead.company_id = None
+                session.add(lead)
+            for model in (Contact, Task):
+                for row in session.exec(select(model).where(model.company_id == company.id)).all():
+                    session.delete(row)
+            session.commit()
+            session.delete(company)
+            session.commit()
+            company_gone = True
+    return {"ok": True, "company_deleted": company_gone}
 
 
 @router.patch("/deals/{deal_id}")

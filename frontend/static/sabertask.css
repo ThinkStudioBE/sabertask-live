@@ -791,6 +791,10 @@ table.list tbody tr:hover td.act-col { background: var(--brand-50); }
 .mp-from { display: flex; gap: 10px; align-items: center; font-size: 13.5px; }
 .mp-from .avatar { flex: 0 0 auto; }
 .mp-addr { color: var(--muted); font-size: 12.5px; }
+.mp-frame { display: block; width: 100%; height: 420px; border: 0; background: #fff; }
+.drawer-acts { display: flex; gap: 6px; align-items: flex-start; }
+.btn.danger { color: var(--red); }
+.btn.danger:hover { border-color: var(--red); background: #fbf1f0; }
 .mp-body {
   padding: 20px 24px 26px; white-space: pre-wrap; word-wrap: break-word;
   font: 400 14.5px/1.65 Arial, Helvetica, sans-serif; color: #222;

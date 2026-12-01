@@ -387,8 +387,10 @@ def _access_token(session: Session, box: Mailbox) -> str:
 
 
 def compose(sender_name: str, sender: str, to_name: Optional[str], to: str,
-            subject: str, body: str) -> str:
-    """The message as Gmail wants it: one plain text mail, base64url."""
+            subject: str, body: str, html: Optional[str] = None) -> str:
+    """The message as Gmail wants it, base64url: the plain text, and the
+    designed version beside it when there is one, so a mail program that shows
+    no HTML still gets the whole letter."""
     message = EmailMessage()
     message["From"] = formataddr((sender_name or "", sender))
     name = (to_name or "").strip()
@@ -396,11 +398,13 @@ def compose(sender_name: str, sender: str, to_name: Optional[str], to: str,
         if name and name.lower() not in NOT_A_NAME else to
     message["Subject"] = " ".join((subject or "").split())
     message.set_content((body or "").replace("\r\n", "\n"), charset="utf-8")
+    if html:
+        message.add_alternative(html, subtype="html", charset="utf-8")
     return base64.urlsafe_b64encode(message.as_bytes()).decode()
 
 
 def send(session: Session, user: User, to: str, to_name: Optional[str],
-         subject: str, body: str) -> dict:
+         subject: str, body: str, html: Optional[str] = None) -> dict:
     """Sends one mail as this user. Returns {"from", "id"}; raises
     MailboxError with a reason the user can read."""
     if not configured():
@@ -417,7 +421,7 @@ def send(session: Session, user: User, to: str, to_name: Optional[str],
         raise MailboxError("The mail has no subject or no text yet.")
 
     token = _access_token(session, box)
-    raw = compose(user.name, box.email, to_name, to, subject, body)
+    raw = compose(user.name, box.email, to_name, to, subject, body, html)
     try:
         response = httpx.post(SEND_URL, json={"raw": raw}, timeout=30.0,
                               headers={"Authorization": "Bearer " + token})
