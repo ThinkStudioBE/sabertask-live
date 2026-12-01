@@ -1,20 +1,18 @@
 # Render Blueprint for Sabertask Sales (the live build).
 #
-# Free plan, and the database is not on it. This app collects real companies
-# somebody went looking for, and a free instance has an ephemeral filesystem,
-# so a SQLite file here would quietly lose the pipeline on every cold start.
-# DATABASE_URL points at a managed Postgres and that is where everything lives,
-# the editable country set included.
-#
-# Consequence of the free plan: the service sleeps after about fifteen minutes
-# of silence and the first request after that takes 30 to 60 seconds. The data
-# survives it.
+# Starter plan (0.5 CPU, 512 MB) since the customer's trial began: it does not
+# sleep, so nobody waits half a minute for the first page of the morning.
+# Measured on the live data, the app peaks around 190 MB with four people on
+# the Leads screen at once. The database is not on the instance: its
+# filesystem is thrown away on every deploy, so DATABASE_URL points at a
+# managed Postgres and that is where everything lives, the editable country
+# set included.
 services:
   - type: web
     name: sabertask-live
     runtime: python
     region: frankfurt
-    plan: free
+    plan: starter
     branch: main
     buildCommand: pip install -r backend/requirements.txt
     startCommand: python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
