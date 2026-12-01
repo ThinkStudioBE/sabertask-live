@@ -597,7 +597,11 @@ function teamPanel() {
       + esc(row.initials) + '</span>'
       + '<div class="team-who">'
       + '<div class="co-name">' + esc(row.name)
-      + (row.role === 'manager' ? ' <span class="stage-tag">manager</span>' : '')
+      + (row.role === 'admin'
+          ? ' <span class="stage-tag won">admin</span>'
+          : row.role === 'manager'
+            ? ' <span class="stage-tag">manager</span>'
+            : '')
       + (row.active ? '' : ' <span class="stage-tag lost">switched off</span>')
       + '</div>'
       + '<div class="co-sub">' + esc(row.email)

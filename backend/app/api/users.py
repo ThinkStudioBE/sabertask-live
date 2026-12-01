@@ -135,6 +135,9 @@ def add_user(payload: NewUser, session: Session = Depends(get_session),
     name = (payload.name or "").strip()
     if len(name) < 2:
         raise HTTPException(status_code=400, detail="Give them a name.")
+    # Not "admin": a new colleague is invited as a rep or a manager. Making
+    # somebody an admin is a deliberate act on an account that already exists,
+    # not a line in the dropdown you fill in while adding them.
     if payload.role not in ("rep", "manager"):
         raise HTTPException(status_code=400, detail="A role is rep or manager.")
     try:
@@ -219,8 +222,9 @@ def edit_user(user_id: int, payload: EditUser,
     if payload.title is not None:
         user.title = payload.title.strip() or None
     if payload.role is not None:
-        if payload.role not in ("rep", "manager"):
-            raise HTTPException(status_code=400, detail="A role is rep or manager.")
+        if payload.role not in ("rep", "manager", "admin"):
+            raise HTTPException(status_code=400,
+                                detail="A role is rep, manager or admin.")
         user.role = payload.role
     if payload.segments is not None:
         user.segments = parse_segments(payload.segments)
@@ -229,9 +233,10 @@ def edit_user(user_id: int, payload: EditUser,
             raise HTTPException(
                 status_code=400,
                 detail="You would be switching off your own account.")
-        if not payload.active and user.role == "manager":
+        if not payload.active and user.role in ("manager", "admin"):
             others = [u for u in session.exec(select(User)).all()
-                      if u.active and u.role == "manager" and u.id != user.id]
+                      if u.active and u.role in ("manager", "admin")
+                      and u.id != user.id]
             if not others:
                 raise HTTPException(
                     status_code=400,

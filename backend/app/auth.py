@@ -111,13 +111,21 @@ def current_user(request: Request, session: Session = Depends(get_session)) -> U
 
 
 def is_admin(user: Optional[User]) -> bool:
-    """Whoever runs this installation, by address rather than by role.
+    """Whoever runs this installation.
 
     A manager sees everything there is to see; an admin decides what there is.
     Keeping the two apart means a colleague can be given the whole floor
     without also being given the team screen and the CRM connection.
+
+    Two ways to be one, and the second is a floor rather than a convenience.
+    The role is the normal way and it reads on the screen. ADMIN_EMAILS is set
+    outside the app, so whoever runs the installation cannot be locked out of
+    it by an edit made inside it.
     """
-    return bool(user and (user.email or "").strip().lower() in config.ADMIN_EMAILS)
+    if user is None:
+        return False
+    return (user.role == "admin"
+            or (user.email or "").strip().lower() in config.ADMIN_EMAILS)
 
 
 def current_admin(user: User = Depends(current_user)) -> User:

@@ -97,8 +97,10 @@ def check(session: Session) -> int:
             print("  TWICE    %-12s %s (the first one gets every lead)"
                   % (key, ", ".join(who)))
             problems += 1
-    managers = [u.name for u in users if u.role == "manager"]
+    managers = [u.name for u in users if u.role in ("manager", "admin")]
+    admins = [u.name for u in users if u.role == "admin"]
     print("  managers: " + (", ".join(managers) or "NONE, nobody sees the whole floor"))
+    print("  admins:   " + (", ".join(admins) or "none by role; see ADMIN_EMAILS"))
     if not managers:
         problems += 1
     return problems
@@ -195,7 +197,7 @@ def main(argv=None) -> int:
     shared(p_set, False)
     p_set.add_argument("--new-email")
     p_set.add_argument("--password")
-    p_set.add_argument("--role", choices=["rep", "manager"])
+    p_set.add_argument("--role", choices=["rep", "manager", "admin"])
     p_set.add_argument("--active", action="store_true")
     p_set.add_argument("--inactive", action="store_true")
     p_set.set_defaults(currency=None)
