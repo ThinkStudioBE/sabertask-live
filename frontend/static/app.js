@@ -20,6 +20,10 @@ var state = {
   pipelineView: 'board',
   clientStatus: 'active',
   leadStatus: 'new',
+  leadCountry: '',     // one country code, or empty for all
+  leadSize: '',        // a key from LEAD_SIZE_BANDS
+  leadContact: '',     // site | reach | both | none
+  leadQ: '',           // name, town or street
   leadBrief: '',
   leadSearching: false,
   leadResult: null,   // what the last search reported back
@@ -922,6 +926,37 @@ function viewLeads() {
     + '<option value="added"' + (state.leadStatus === 'added' ? ' selected' : '') + '>In the pipeline</option>'
     + '<option value="dismissed"' + (state.leadStatus === 'dismissed' ? ' selected' : '') + '>Dismissed</option>'
     + '</select>'
+    // The country list is what this status actually holds, with the count, so
+    // it doubles as an answer to "how much did we find in Denmark".
+    + '<select data-filter="leadCountry">'
+    + '<option value="">All countries</option>'
+    + (data.countries || []).map(function (row) {
+        return '<option value="' + esc(row.key) + '"'
+          + (state.leadCountry === row.key ? ' selected' : '') + '>'
+          + esc(row.flag) + ' ' + esc(row.label) + ' (' + row.count + ')</option>';
+      }).join('')
+    + '</select>'
+    + '<select data-filter="leadSize">'
+    + '<option value="">Any size</option>'
+    + (data.size_bands || []).map(function (band) {
+        return '<option value="' + esc(band.key) + '"'
+          + (state.leadSize === band.key ? ' selected' : '') + '>'
+          + esc(band.label) + (band.key === 'unknown' ? '' : ' in the field')
+          + '</option>';
+      }).join('')
+    + '</select>'
+    + '<select data-filter="leadContact">'
+    + '<option value="">Any contact</option>'
+    + '<option value="site"' + (state.leadContact === 'site' ? ' selected' : '') + '>Has a website</option>'
+    + '<option value="reach"' + (state.leadContact === 'reach' ? ' selected' : '') + '>Phone or mail</option>'
+    + '<option value="both"' + (state.leadContact === 'both' ? ' selected' : '') + '>Website and a way to reach them</option>'
+    + '<option value="none"' + (state.leadContact === 'none' ? ' selected' : '') + '>Nothing on file</option>'
+    + '</select>'
+    + '<input data-filter-input="leadQ" class="set-inp" style="min-width:150px" '
+    + 'placeholder="Name, town or street" value="' + esc(state.leadQ || '') + '">'
+    + ((state.leadCountry || state.leadSize || state.leadContact || state.leadQ)
+        ? '<button class="btn sm" data-act="lead-clear">Clear filters &times;</button>'
+        : '')
     // Only offered on the review list, and it says how many it will take, so
     // nobody clicks it wondering what "all" covers.
     + (state.leadStatus === 'new' && data.rows.length
@@ -930,10 +965,23 @@ function viewLeads() {
         : '')
     + '</div>';
 
+  if (data.rows.length) {
+    html += '<div class="co-sub" style="margin:0 0 10px">' + data.rows.length
+      + ' on this list'
+      + (data.sized
+          ? ' &middot; ' + data.sized
+            + (data.sized === 1 ? ' carries' : ' carry') + ' a headcount'
+          : ' &middot; none of these carry a headcount, so a size filter has '
+            + 'nothing to work with here')
+      + '</div>';
+  }
+
   if (!data.rows.length) {
     return html + '<div class="empty">'
       + (state.leadStatus === 'new'
-          ? 'Nothing waiting. Describe what you are after and search.'
+          ? (state.leadCountry || state.leadSize || state.leadContact || state.leadQ
+              ? 'No lead matches these filters. Clear one and look again.'
+              : 'Nothing waiting. Describe what you are after and search.')
           : 'Nothing here yet.') + '</div>'
       + (state.leadStatus === 'new' ? segProfiles() : '') + '</div>';
   }
@@ -1656,7 +1704,11 @@ function load() {
   }
   if (state.nav === 'leads') {
     jobs.push(api('/api/leads' + qs('status=' + state.leadStatus
-      + (state.leadSearchId ? '&search_id=' + state.leadSearchId : ''))).then(function (data) {
+      + (state.leadSearchId ? '&search_id=' + state.leadSearchId : '')
+      + (state.leadCountry ? '&country=' + encodeURIComponent(state.leadCountry) : '')
+      + (state.leadSize ? '&size=' + encodeURIComponent(state.leadSize) : '')
+      + (state.leadContact ? '&contact=' + encodeURIComponent(state.leadContact) : '')
+      + (state.leadQ ? '&q=' + encodeURIComponent(state.leadQ) : ''))).then(function (data) {
       state.data.leads = data;
     }));
     jobs.push(api('/api/leads/searches').then(function (data) {
@@ -1996,6 +2048,14 @@ document.addEventListener('click', function (event) {
       });
   }
 
+  if (act === 'lead-clear') {
+    state.leadCountry = '';
+    state.leadSize = '';
+    state.leadContact = '';
+    state.leadQ = '';
+    load();
+  }
+
   if (act === 'lead-all-searches') {
     state.leadSearchId = null;
     load();
@@ -2208,6 +2268,23 @@ document.addEventListener('click', function (event) {
       })
       .catch(function (error) { toast(error.message); });
   }
+});
+
+/* The text filter waits for a pause rather than firing on every keystroke: it
+   reads four thousand leads server side, and a request per letter would have
+   the list flickering behind the typing. */
+var filterTimer = null;
+document.addEventListener('input', function (event) {
+  var key = event.target.dataset.filterInput;
+  if (!key) return;
+  state[key] = event.target.value;
+  window.clearTimeout(filterTimer);
+  filterTimer = window.setTimeout(function () {
+    load().then(function () {
+      var again = document.querySelector('[data-filter-input="' + key + '"]');
+      if (again) { again.focus(); again.selectionStart = again.value.length; }
+    });
+  }, 350);
 });
 
 document.addEventListener('change', function (event) {

@@ -511,6 +511,28 @@ LEAD_CAP_PER_COUNTRY = 250
 # can click through from the deal to the prospect it came from.
 PUBLIC_URL = os.getenv("PUBLIC_URL", "https://sabertask-live.think-studio.com")
 
+# --------------------------------------------------------- filtering leads ---
+# How many people a company has out on the job. The bands are the question a
+# rep actually asks, which is not a number but a shape: a two-man round, a
+# regional crew, a company with a planning office. The ideal client profile
+# sits in the middle two.
+#
+# A warning that belongs here rather than in a commit message: most leads carry
+# no size at all. The open map does not publish headcount and neither do the
+# Belgian or Finnish registers, so today only the Norwegian rows have a number,
+# and there it is `antallAnsatte`, everybody on the payroll rather than
+# everybody in the field. That is why "Not known" is a band of its own instead
+# of being quietly folded into the smallest one.
+LEAD_SIZE_BANDS = [
+    {"key": "tiny", "label": "Under 10", "min": 1, "max": 9},
+    {"key": "small", "label": "10 to 24", "min": 10, "max": 24},
+    {"key": "mid", "label": "25 to 49", "min": 25, "max": 49},
+    {"key": "large", "label": "50 to 199", "min": 50, "max": 199},
+    {"key": "xl", "label": "200 or more", "min": 200, "max": None},
+    {"key": "unknown", "label": "Not known", "min": None, "max": None},
+]
+LEAD_SIZE_BAND = {band["key"]: band for band in LEAD_SIZE_BANDS}
+
 # ------------------------------------------------------------ who may admin ---
 # A manager sees the whole floor: every industry, every deal, every report.
 # That is not the same as being allowed to change the installation itself, and

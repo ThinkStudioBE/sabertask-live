@@ -177,22 +177,78 @@ def list_searches(session: Session = Depends(get_session),
     return {"searches": rows}
 
 
+def _in_band(lead: Lead, key: str) -> bool:
+    """Whether a lead sits in one of the size bands.
+
+    "Not known" is a band rather than a catch-all: four thousand of the leads
+    on this list carry no headcount at all, so a size filter that silently
+    treated them as small would be inventing the one number a rep is filtering
+    on.
+    """
+    band = config.LEAD_SIZE_BAND.get(key)
+    if band is None:
+        return True
+    if key == "unknown":
+        return lead.field_staff is None
+    if lead.field_staff is None:
+        return False
+    if band["min"] is not None and lead.field_staff < band["min"]:
+        return False
+    if band["max"] is not None and lead.field_staff > band["max"]:
+        return False
+    return True
+
+
+def _reachable(lead: Lead, want: str) -> bool:
+    site = bool((lead.website or "").strip())
+    reach = bool((lead.phone or "").strip() or (lead.email or "").strip())
+    if want == "site":
+        return site
+    if want == "reach":
+        return reach
+    if want == "both":
+        return site and reach
+    if want == "none":
+        return not site and not reach
+    return True
+
+
 @router.get("/leads")
 def list_leads(status: str = "new", segment: str = "", search_id: Optional[int] = None,
+               country: str = "", size: str = "", contact: str = "", q: str = "",
                session: Session = Depends(get_session),
                user: User = Depends(current_user)):
     leads = session.exec(select(Lead)).all()
     segments = {s for s in segment.split(",") if s}
+    countries = {c.strip().upper() for c in country.split(",") if c.strip()}
+    needle = q.strip().lower()
 
     counts = {"new": 0, "added": 0, "dismissed": 0}
+    # What is on offer in this status, before the other filters narrow it: a
+    # dropdown that only lists the countries still standing after you picked
+    # one is a dropdown you cannot change your mind in.
+    offer = {}
     rows = []
     for lead in leads:
         counts[lead.status] = counts.get(lead.status, 0) + 1
-        if segments and lead.segment not in segments:
+        if status and lead.status != status:
             continue
         if search_id and lead.search_id != search_id:
             continue
-        if status and lead.status != status:
+        code = (lead.country or "").upper()
+        if code:
+            offer[code] = offer.get(code, 0) + 1
+        if segments and lead.segment not in segments:
+            continue
+        if countries and code not in countries:
+            continue
+        if size and not _in_band(lead, size):
+            continue
+        if contact and not _reachable(lead, contact):
+            continue
+        if needle and needle not in " ".join(filter(None, [
+                lead.name, lead.city or "", lead.street or "",
+                lead.website or ""])).lower():
             continue
         rows.append(_row(lead))
     rows.sort(key=lambda row: -row["score"])
@@ -200,8 +256,21 @@ def list_leads(status: str = "new", segment: str = "", search_id: Optional[int] 
     by_segment = {}
     for row in rows:
         by_segment[row["segment_short"]] = by_segment.get(row["segment_short"], 0) + 1
-    return {"rows": rows, "counts": counts, "by_segment": by_segment,
-            "cap_per_country": config.LEAD_CAP_PER_COUNTRY}
+    return {
+        "rows": rows, "counts": counts, "by_segment": by_segment,
+        "cap_per_country": config.LEAD_CAP_PER_COUNTRY,
+        "countries": [{"key": code,
+                       "label": settings_store.country_label(code, code),
+                       "flag": settings_store.country_flag(code),
+                       "count": offer[code]}
+                      for code in sorted(offer, key=lambda c: -offer[c])],
+        "size_bands": config.LEAD_SIZE_BANDS,
+        # How many of the rows on screen actually carry a headcount. Without
+        # this the size filter looks broken rather than unfed: most sources
+        # publish no size at all, and a rep should be able to see that before
+        # concluding there are no big companies in Belgium.
+        "sized": sum(1 for row in rows if row["field_staff"]),
+    }
 
 
 @router.post("/leads/{lead_id}/add")
