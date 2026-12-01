@@ -2145,11 +2145,35 @@ function refreshMeta() {
   });
 }
 
+/* Which screen is open is kept in the address, after the #. A reload, a
+   bookmark or a link pasted to a colleague then opens the same screen, where
+   it used to drop everybody back on Today. It replaces the address and does
+   not add to the history, so Back still leaves the app as it always did. */
+function navFromAddress() {
+  var wanted = (window.location.hash || '').replace(/^#/, '');
+  return NAV.some(function (n) { return n.key === wanted; }) ? wanted : null;
+}
+
+function rememberNav() {
+  try {
+    if (navFromAddress() !== state.nav) {
+      window.history.replaceState(null, '', window.location.pathname + '#' + state.nav);
+    }
+  } catch (error) { /* an address that cannot be written is not worth a failure */ }
+}
+
 function go(nav) {
   state.nav = nav;
+  rememberNav();
   document.getElementById('body').innerHTML = '<div class="view"><div class="empty">Loading</div></div>';
   load();
 }
+
+// Somebody typed or pasted another screen into the address by hand.
+window.addEventListener('hashchange', function () {
+  var wanted = navFromAddress();
+  if (wanted && wanted !== state.nav) go(wanted);
+});
 
 /* -------------------------------------------------------------- drag drop */
 
@@ -2818,7 +2842,7 @@ document.getElementById('q').addEventListener('input', function (event) {
   var value = event.target.value;
   searchTimer = setTimeout(function () {
     state.q = value;
-    if (state.nav === 'today' || state.nav === 'reports') state.nav = 'pipeline';
+    if (state.nav === 'today' || state.nav === 'reports') { state.nav = 'pipeline'; rememberNav(); }
     load();
   }, 280);
 });
@@ -2838,6 +2862,8 @@ api('/api/meta').then(function (meta) {
   // A manager owns no deals of their own, so "my desk" would open empty for
   // them. They start on the whole floor instead.
   if (meta.me.role === 'manager') state.scope = 'team';
+  // The screen that was open before the reload, if the address names one.
+  state.nav = navFromAddress() || state.nav;
   // Back from Google after connecting a mailbox: say how it went, land on the
   // screen where it shows, and take the code out of the address so a reload
   // does not say it again.
@@ -2847,6 +2873,7 @@ api('/api/meta').then(function (meta) {
     window.history.replaceState(null, '', window.location.pathname);
     setTimeout(function () { toast(MAILBOX_SAID[back[1]] || MAILBOX_SAID.failed); }, 400);
   }
+  rememberNav();
   return load();
 }).catch(function (error) {
   if (error.message !== 'auth') {
