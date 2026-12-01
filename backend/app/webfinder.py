@@ -221,6 +221,223 @@ def _ask(client, model: str, lead: dict) -> dict:
     return row
 
 
+# ------------------------------------------------------------ headcount ---
+# How many people a company employs, looked up when it enters the pipeline.
+# Without it every deal starts on the same starter figure, and a forecast made
+# of the same guess repeated is not a forecast.
+STAFF_SYSTEM = (
+    "You look up how many people one company employs. Search the web once, "
+    "then answer with one JSON object and nothing else:\n"
+    '{"employees": 22, "source": "https://...", "quote": "..."}\n'
+    "employees: an exact figure for this company itself, taken from a "
+    "business register, its annual accounts or its own website. null when "
+    "the results give no such figure.\n"
+    "source: the address of the page the figure stands on.\n"
+    "quote: the words on that page that the figure stands in, copied.\n"
+    "Answer null for employees when all you find is a range such as 10-49, "
+    "an estimate by a data broker, or the figure of a parent group or a "
+    "franchise network that this company is one branch of. A company with "
+    "the same name in another town or country is a different company: "
+    "answer null rather than using its figure."
+)
+# Sites that sell modelled figures. Their number looks exact and is a guess.
+BROKERS = (
+    "zoominfo.", "rocketreach.", "owler.", "apollo.io", "lusha.",
+    "signalhire.", "datanyze.", "growjo.", "crunchbase.", "linkedin.",
+    "neverbounce.", "themanifest.", "clutch.co", "dnb.com", "glassdoor.",
+    "indeed.", "kompass.", "funnelfeedr.", "leadiq.", "seamless.ai",
+    "cbinsights.", "pitchbook.", "craft.co", "comparably.", "facebook.",
+    "starofservice.", "yelp.", "bbb.org",
+)
+HEADCOUNT_MODEL = os.getenv("HEADCOUNT_MODEL", DEFAULT_MODEL)
+
+
+def headcount_enabled() -> bool:
+    return (os.getenv("HEADCOUNT_LOOKUP", "1") != "0"
+            and bool((os.getenv("ANTHROPIC_API_KEY") or "").strip()))
+
+
+def _page_text(url: str) -> Optional[str]:
+    try:
+        import httpx
+        response = httpx.get(url, timeout=5.0, follow_redirects=True,
+                             headers={"User-Agent": "sabertask-sales/1.0",
+                                      "Accept": "text/html,*/*"})
+    except Exception:           # noqa: BLE001 - not being able to read is an answer
+        return None
+    if response.status_code >= 400:
+        return None
+    text = re.sub(r"<[^>]+>", " ", response.text[:600000])
+    return re.sub(r"\s+", " ", text)
+
+
+def headcount(company: dict, client=None) -> Optional[dict]:
+    """{"employees", "source", "quote", "reread"} or None. Never raises.
+
+    One search, about a cent. The figure is kept only when it is exact, comes
+    with the page it stands on and the words around it, and that page is not
+    a data broker's. The page is then read back: if it answers and the figure
+    is nowhere on it, the figure is dropped.
+    """
+    if client is None:
+        if not headcount_enabled():
+            return None
+        try:
+            import anthropic
+            client = anthropic.Anthropic(
+                api_key=os.getenv("ANTHROPIC_API_KEY").strip(),
+                max_retries=1, timeout=40.0)
+        except Exception:       # noqa: BLE001
+            return None
+    lead = {"id": 0, "name": company.get("name") or "",
+            "street": company.get("street"), "city": company.get("city"),
+            "country": company.get("country"),
+            "segment": company.get("segment") or "",
+            "website": company.get("website"),
+            "osm_id": company.get("osm_id") or ""}
+    tool = {"type": "web_search_20250305", "name": "web_search", "max_uses": 1}
+    if lead["country"] and re.fullmatch(r"[A-Z]{2}", lead["country"]):
+        tool["user_location"] = {"type": "approximate", "country": lead["country"]}
+    try:
+        facts = _facts(lead).replace(" (find the contact address)", "")
+        response = client.messages.create(
+            model=HEADCOUNT_MODEL, max_tokens=800, system=STAFF_SYSTEM,
+            tools=[tool], messages=[{"role": "user", "content": facts}])
+        text = "".join(block.text for block in response.content
+                       if getattr(block, "type", "") == "text")
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        answer = json.loads(match.group(0)) if match else None
+    except Exception as error:      # noqa: BLE001 - a push must not fail on this
+        print("[headcount] " + lead["name"] + ": " + type(error).__name__
+              + ": " + str(error)[:120])
+        return None
+    if not isinstance(answer, dict):
+        return None
+    number, source = answer.get("employees"), str(answer.get("source") or "")
+    quote = str(answer.get("quote") or "").strip()
+    if isinstance(number, bool) or not isinstance(number, int):
+        return None
+    if not 1 <= number <= 20000 or not source.startswith("http") or not quote:
+        return None
+    if any(word in source.lower() for word in BROKERS):
+        return None
+    # The figure has to be in the words it was quoted from, written the way
+    # any of these countries writes it: 1650, 1 650, 1.650 or 1,650.
+    digits = re.sub(r"(?<=\d)[ .,\u00a0\u202f](?=\d{3})", "", quote)
+    if not re.search(r"(?<!\d)" + str(number) + r"(?!\d)", digits):
+        return None
+    page = _page_text(source)
+    reread = False
+    if page and len(page) > 500:
+        flat = re.sub(r"(?<=\d)[ .,\u00a0\u202f](?=\d{3})", "", page)
+        if not re.search(r"(?<!\d)" + str(number) + r"(?!\d)", flat):
+            return None
+        reread = True
+    return {"employees": number, "source": source, "quote": quote[:200],
+            "reread": reread}
+
+
+def headcount_note(found: dict) -> str:
+    return (str(found["employees"]) + " employees, per " + found["source"]
+            + ': "' + found["quote"] + '"'
+            + ("" if found["reread"] else " (the page could not be read back)"))
+
+
+def recount_seats(session: Session, company) -> int:
+    """Puts the seats of this company's open deals on its headcount. Only the
+    deals still sitting on an estimate: seats somebody typed in are theirs."""
+    from .models import Deal
+    counted = config.seats_for(company.field_staff, company.segment)
+    if not counted:
+        return 0
+    changed = 0
+    for deal in session.exec(select(Deal).where(Deal.company_id == company.id)).all():
+        if deal.seats_estimated and deal.stage not in ("won", "lost"):
+            deal.worker_seats = counted["worker"]
+            deal.planner_seats = counted["planner"]
+            deal.admin_seats = counted["admin"]
+            deal.seats_estimated = not config.seats_counted(
+                company.field_staff, company.segment)
+            session.add(deal)
+            changed += 1
+    return changed
+
+
+def count_company(session: Session, company, street: Optional[str] = None,
+                  osm_id: Optional[str] = None) -> Optional[dict]:
+    """Looks the headcount up, writes it on the company with where it came
+    from, and recounts the open deals. Returns what was found, or None."""
+    if company.field_staff or company.segment in config.SEAT_SEGMENTS_WITHOUT_CREW:
+        return None
+    found = headcount({"name": company.name, "city": company.city,
+                       "country": company.country, "segment": company.segment,
+                       "website": company.website, "street": street,
+                       "osm_id": osm_id})
+    if not found:
+        return None
+    company.field_staff = found["employees"]
+    company.notes = ((company.notes + "\n") if company.notes else "") \
+        + headcount_note(found)
+    session.add(company)
+    recount_seats(session, company)
+    session.commit()
+    return found
+
+
+def count_later(company_ids: list) -> None:
+    """The same lookup for a bulk push, after the answer has gone back: forty
+    searches are several minutes and nobody should wait on a button for that."""
+    from .models import Company
+
+    def work():
+        for company_id in company_ids:
+            try:
+                with Session(engine) as session:
+                    company = session.get(Company, company_id)
+                    if company is not None:
+                        count_company(session, company)
+            except Exception as error:      # noqa: BLE001
+                print("[headcount] " + type(error).__name__ + ": " + str(error)[:120])
+
+    if company_ids and headcount_enabled():
+        threading.Thread(target=work, name="headcount", daemon=True).start()
+
+
+PIPELINE_KEY = "headcount_pipeline"
+
+
+def _pipeline_pass() -> None:
+    """Every open deal that still sits on the starter figure, looked up once.
+    Ordered through the settings table like the search, and it writes what it
+    found for each company into the same row."""
+    from .models import Company, Deal
+    order = _read(PIPELINE_KEY)
+    if order.get("state") != "run":
+        return
+    if not headcount_enabled():
+        _write(PIPELINE_KEY, {"state": "blocked", "why": "no key or switched off"})
+        return
+    results = []
+    with Session(engine) as session:
+        ids = []
+        for deal in session.exec(select(Deal).where(Deal.seats_estimated == True)).all():  # noqa: E712
+            if deal.stage not in ("won", "lost") and deal.company_id not in ids:
+                ids.append(deal.company_id)
+    for company_id in ids[:int(order.get("max") or 80)]:
+        with Session(engine) as session:
+            company = session.get(Company, company_id)
+            if company is None or company.field_staff:
+                continue
+            name = company.name
+            try:
+                found = count_company(session, company)
+            except Exception as error:      # noqa: BLE001
+                found = {"error": type(error).__name__ + ": " + str(error)[:120]}
+            results.append({"company": name, "found": found})
+    _write(PIPELINE_KEY, {"state": "done", "results": results,
+                          "at": datetime.utcnow().isoformat() + "Z"})
+
+
 def _run(order: dict) -> str:
     """Works until the list is empty, the budget is spent, the order changes or
     something is wrong. Returns the state it ended in."""
@@ -239,6 +456,7 @@ def _run(order: dict) -> str:
     limit = int(order.get("max_leads") or 0)
     failures = 0
     while True:
+        _pipeline_pass()
         now = _read(ORDER_KEY)
         if now.get("state") != "run":
             return "stopped"
@@ -280,6 +498,7 @@ def _loop() -> None:
     last = None
     while True:
         try:
+            _pipeline_pass()
             order = _read(ORDER_KEY)
             if order.get("state") == "run":
                 _say("running")

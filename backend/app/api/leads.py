@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, settings_store
+from .. import config, settings_store, webfinder
 from ..auth import current_user
 from ..db import get_session
 from .. import hubspot_sync
@@ -322,7 +322,7 @@ def add_to_pipeline(lead_id: int, session: Session = Depends(get_session),
     if lead.status == "added":
         raise HTTPException(status_code=400, detail="Already in the pipeline")
 
-    owner = _push(session, lead, user)
+    owner = _push(session, lead, user, look_up=True)
     drafted = None
     if lead.company_id:
         deal = session.exec(
@@ -342,7 +342,8 @@ def add_to_pipeline(lead_id: int, session: Session = Depends(get_session),
             "owner": owner.name if owner else None, "drafted": drafted}
 
 
-def _push(session: Session, lead: Lead, user: User) -> Optional[User]:
+def _push(session: Session, lead: Lead, user: User,
+          look_up: bool = False) -> Optional[User]:
     """The work of turning one lead into a company and a deal.
 
     Its own function because the floor adds leads one at a time and in bulk, and
@@ -366,6 +367,22 @@ def _push(session: Session, lead: Lead, user: User) -> Optional[User]:
         session.add(company)
         session.commit()
         session.refresh(company)
+
+    # How many people they are, looked up now if nobody knows. One search, on
+    # a single push only: the seats and the first mail are both argued from
+    # this number, and twenty-four on every deal is the same guess repeated.
+    if look_up and not company.field_staff:
+        try:
+            found = webfinder.count_company(session, company, lead.street,
+                                            lead.osm_id)
+            if found:
+                lead.field_staff = found["employees"]
+                session.add(lead)
+                session.commit()
+        except Exception as error:      # noqa: BLE001 - never costs the push
+            session.rollback()
+            print("[leads] no headcount for " + company.name + ": "
+                  + type(error).__name__)
 
     # The mailbox came with the lead, so carry it across. Without a contact the
     # company lands in the pipeline unreachable, and the cold mail tab would have
@@ -481,6 +498,7 @@ def add_all(payload: AddAllIn, session: Session = Depends(get_session),
 
     owners = {}
     added = 0
+    uncounted = []
     for lead in sorted(leads, key=lambda row: -row.score):
         if payload.search_id and lead.search_id != payload.search_id:
             continue
@@ -491,7 +509,12 @@ def add_all(payload: AddAllIn, session: Session = Depends(get_session),
         if owner:
             owners[owner.name.split(" ")[0]] = owners.get(owner.name.split(" ")[0], 0) + 1
         added += 1
+        if lead.company_id and not lead.field_staff and len(uncounted) < 40:
+            uncounted.append(lead.company_id)
 
+    # The headcounts follow in the background, the best forty: the deals are
+    # on the board at once and their seats settle over the next minutes.
+    webfinder.count_later(uncounted)
     return {"added": added, "owners": owners}
 
 
