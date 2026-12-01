@@ -209,13 +209,18 @@ function option(list, value, keyName, labelName) {
 
 /* -------------------------------------------------------------- the shell */
 
+/* The rail, in the order somebody actually works through it: what needs doing
+   today, the board, the leads waiting to be judged, the clients. Reports and
+   the company register sit lower because they are read rather than worked:
+   Firms answers "do we know this company" and keeps the facts a deal argues
+   from, which is a question you ask now and then rather than all morning. */
 var NAV = [
   { key: 'today', label: 'Today', icon: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/>' },
   { key: 'pipeline', label: 'Pipeline', icon: '<rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/>' },
-  { key: 'companies', label: 'Firms', icon: '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5"/>' },
   { key: 'leads', label: 'Leads', icon: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>' },
   { key: 'clients', label: 'Clients', icon: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/>' },
   { key: 'reports', label: 'Reports', icon: '<path d="M3 3v18h18M7 15l4-5 3 3 5-7"/>' },
+  { key: 'companies', label: 'Firms', icon: '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5"/>' },
   { key: 'settings', label: 'Settings', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.35.37.65.67.86.3.2.65.32 1 .33H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' }
 ];
 
