@@ -216,7 +216,7 @@ function option(list, value, keyName, labelName) {
 /* The rail, in the order somebody actually works through it: what needs doing
    today, the board, the leads waiting to be judged, the clients. Reports and
    the company register sit lower because they are read rather than worked:
-   Firms answers "do we know this company" and keeps the facts a deal argues
+   Nurture answers "do we know this company" and keeps the facts a deal argues
    from, which is a question you ask now and then rather than all morning. */
 var NAV = [
   { key: 'today', label: 'Today', icon: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/>' },
@@ -224,7 +224,7 @@ var NAV = [
   { key: 'leads', label: 'Leads', icon: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>' },
   { key: 'clients', label: 'Clients', icon: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/>' },
   { key: 'reports', label: 'Reports', icon: '<path d="M3 3v18h18M7 15l4-5 3 3 5-7"/>' },
-  { key: 'companies', label: 'Firms', icon: '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5"/>' },
+  { key: 'companies', label: 'Nurture', icon: '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5"/>' },
   { key: 'settings', label: 'Settings', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.35.37.65.67.86.3.2.65.32 1 .33H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' }
 ];
 
@@ -517,7 +517,11 @@ function viewCompanies() {
   html += '</div>';
 
   html += '<div class="filterbar">' + segFilter() + countrySelect() + ownerSelect()
-    + '<button class="btn sm" data-act="new-company">+ Company</button></div>';
+    + '<button class="btn sm" data-act="new-company">+ Company</button></div>'
+    + '<div class="view" style="padding-bottom:0"><div class="co-sub">Everything '
+    + 'parked for later: a deal somebody set aside, a deal that was lost, and a '
+    + 'client who left. What is still being worked sits on the board, and a '
+    + 'paying client sits under Clients.</div></div>';
 
   html += '<div class="view"><div class="list-wrap"><table class="list"><thead><tr>'
     + '<th>Industry</th><th>Company</th><th class="hide-sm">Field staff</th>'
@@ -538,12 +542,24 @@ function viewCompanies() {
       + (company.sites ? company.sites + ' sites' : '') + '</div></td>'
       + '<td class="hide-sm" style="max-width:180px"><div class="co-sub" style="margin:0">'
       + esc(company.current_tool || '-') + '</div></td>'
-      + '<td class="hide-sm">' + (company.stage_label ? '<span class="stage-tag">' + esc(company.stage_label) + '</span>' : '-') + '</td>'
+      + '<td class="hide-sm">'
+      + (company.why === 'churned'
+          ? '<span class="stage-tag lost">client left</span>'
+          : company.why === 'lost'
+            ? '<span class="stage-tag lost">lost</span>'
+            : company.why === 'parked'
+              ? '<span class="stage-tag nurture">parked</span>'
+              : company.stage_label
+                ? '<span class="stage-tag">' + esc(company.stage_label) + '</span>'
+                : '-')
+      + '</td>'
       + '<td class="hide-sm"><div class="owner-cell">' + avatar(company.owner)
       + '<span>' + esc(company.owner ? company.owner.name.split(' ')[0] : '') + '</span></div></td>'
       + '<td class="num"><strong>' + money(company.open_mrr) + '</strong></td></tr>';
   });
-  if (!data.companies.length) html += '<tr><td colspan="7"><div class="empty">Nothing here.</div></td></tr>';
+  if (!data.companies.length) html += '<tr><td colspan="7"><div class="empty">'
+    + 'Nothing parked. A deal you set aside, lose, or a client who leaves '
+    + 'turns up here.</div></td></tr>';
   return html + '</tbody></table></div></div>';
 }
 
@@ -912,15 +928,11 @@ function viewLeads() {
       + '<div class="co-sub">' + esc(state.leadBrief) + '</div>'
       + '<div class="co-sub">Reading the brief, then looking the companies up. '
       + 'This takes a few seconds.</div>'
-      + '</div>' + searchHistory() + '</div>';
+      + '</div></div>';
   }
 
-  html += searchHistory();
-
   html += '<div class="filterbar">' + segFilter()
-    + (state.leadSearchId
-        ? '<button class="btn sm" data-act="lead-all-searches">Every search &times;</button>'
-        : '')
+    + searchHistory()
     + '<select data-filter="leadStatus">'
     + '<option value="new"' + (state.leadStatus === 'new' ? ' selected' : '') + '>To review</option>'
     + '<option value="added"' + (state.leadStatus === 'added' ? ' selected' : '') + '>In the pipeline</option>'
@@ -954,7 +966,8 @@ function viewLeads() {
     + '</select>'
     + '<input data-filter-input="leadQ" class="set-inp" style="min-width:150px" '
     + 'placeholder="Name, town or street" value="' + esc(state.leadQ || '') + '">'
-    + ((state.leadCountry || state.leadSize || state.leadContact || state.leadQ)
+    + ((state.leadCountry || state.leadSize || state.leadContact || state.leadQ
+        || state.leadSearchId)
         ? '<button class="btn sm" data-act="lead-clear">Clear filters &times;</button>'
         : '')
     // Only offered on the review list, and it says how many it will take, so
@@ -987,9 +1000,11 @@ function viewLeads() {
   }
 
   html += '<div class="list-wrap"><table class="list"><thead><tr>'
-    + '<th>Industry</th><th>Company</th><th class="hide-sm">Where</th>'
-    + '<th class="hide-sm">Staff</th><th class="hide-sm">Contact</th>'
-    + '<th class="num">Fit</th><th class="act-col"></th></tr></thead><tbody>';
+    + '<th>Industry</th><th class="col-grow">Company</th>'
+    + '<th class="hide-sm col-where">Where</th>'
+    + '<th class="hide-sm col-staff">Staff</th>'
+    + '<th class="hide-sm col-contact">Contact</th>'
+    + '<th class="num col-fit">Fit</th><th class="act-col"></th></tr></thead><tbody>';
   data.rows.forEach(function (row) {
     html += '<tr>'
       + '<td><div class="seg-cell"><div class="seg-stripe" style="background:'
@@ -999,13 +1014,14 @@ function viewLeads() {
       + (row.website ? webLink(row.website) : 'no website on file')
       + ' <span class="sub-sep">&middot;</span> ' + mapsLink(row)
       + '</div></td>'
-      + '<td class="hide-sm">' + esc(row.flag) + ' ' + esc(row.city || '')
+      + '<td class="hide-sm col-where">' + esc(row.flag) + ' ' + esc(row.city || '')
       + '<div class="co-sub">' + esc(row.street || '') + '</div></td>'
-      + '<td class="hide-sm">' + (row.field_staff ? row.field_staff : '-')
+      + '<td class="hide-sm col-staff">' + (row.field_staff ? row.field_staff : '-')
       + '<div class="co-sub">in the field</div></td>'
-      + '<td class="hide-sm"><div class="co-sub" style="margin:0">' + esc(row.phone || '')
+      + '<td class="hide-sm col-contact"><div class="co-sub" style="margin:0">'
+      + esc(row.phone || '')
       + (row.email ? '<br>' + esc(row.email) : '') + '</div></td>'
-      + '<td class="num"><strong>' + row.score + '</strong></td>'
+      + '<td class="num col-fit"><strong>' + row.score + '</strong></td>'
       + '<td class="num act-col">' + (row.status === 'new'
           ? '<button class="btn sm" data-act="lead-dismiss" data-id="' + row.id + '">Not a fit</button> '
             + '<button class="btn primary sm" data-act="lead-add" data-id="' + row.id + '">Add</button>'
@@ -1019,26 +1035,25 @@ function viewLeads() {
 /* Every brief that has been run, so two reps do not go looking for the same
    thing a week apart. The industry chips are the point: a search is read by
    what it was after, not by its wording. */
+/* What has already been looked for, as one line in the filter bar.
+
+   It was a card with a row per search, which read nicely with three searches
+   and buried the list under forty-five. The brief is the only part worth
+   reading at a glance; the industries and towns it names are in the brief
+   anyway, and how many it found belongs next to it. */
 function searchHistory() {
   var rows = (state.data.leadSearches && state.data.leadSearches.searches) || [];
   if (!rows.length) return '';
-  var html = '<div class="lead-history"><div class="lead-history-head">Earlier searches</div>';
-  rows.forEach(function (row) {
-    html += '<div class="lead-past' + (state.leadSearchId === row.id ? ' on' : '')
-      + '" data-search="' + row.id + '">'
-      + '<div class="lead-past-main"><div class="lead-past-brief">' + esc(row.brief) + '</div>'
-      + '<div class="lead-past-tags">'
-      + row.segments.map(function (seg) {
-          return '<span class="seg-tag" style="background:' + seg.color + '1f;color:'
-            + seg.color + '">' + esc(seg.short) + '</span>';
-        }).join(' ')
-      + (row.cities.length ? '<span class="co-sub" style="margin:0">' + esc(row.cities.join(', ')) + '</span>' : '')
-      + '</div></div>'
-      + '<div class="lead-past-count">' + row.kept + ' found'
-      + (row.added ? '<div class="co-sub">' + row.added + ' added</div>' : '')
-      + '</div></div>';
-  });
-  return html + '</div>';
+  return '<select data-filter="leadSearchId">'
+    + '<option value="">Every search</option>'
+    + rows.map(function (row) {
+        var brief = row.brief.length > 54 ? row.brief.slice(0, 53) + '\u2026' : row.brief;
+        return '<option value="' + row.id + '"'
+          + (String(state.leadSearchId) === String(row.id) ? ' selected' : '') + '>'
+          + esc(brief) + ' (' + row.kept
+          + (row.added ? ', ' + row.added + ' added' : '') + ')</option>';
+      }).join('')
+    + '</select>';
 }
 
 /* -------------------------------------------------------------- COLD MAIL */
@@ -1698,7 +1713,8 @@ function load() {
     }));
   }
   if (state.nav === 'companies') {
-    jobs.push(api('/api/companies' + qs(state.owner ? 'owner_id=' + state.owner : '')).then(function (data) {
+    jobs.push(api('/api/companies' + qs('scope=nurture'
+      + (state.owner ? '&owner_id=' + state.owner : ''))).then(function (data) {
       state.data.companies = data;
     }));
   }
@@ -1828,8 +1844,7 @@ document.addEventListener('click', function (event) {
   if (event.target.closest('a[href]')) return;
 
   var target = event.target.closest('[data-nav],[data-act],[data-seg],[data-view],[data-tab],'
-    + '[data-deal],[data-company],[data-client],[data-complete],[data-open-deal],'
-    + '[data-search]');
+    + '[data-deal],[data-company],[data-client],[data-complete],[data-open-deal]');
   if (!target) return;
 
   if (target.dataset.nav) { go(target.dataset.nav); return; }
@@ -2053,11 +2068,7 @@ document.addEventListener('click', function (event) {
     state.leadSize = '';
     state.leadContact = '';
     state.leadQ = '';
-    load();
-  }
-
-  if (act === 'lead-all-searches') {
-    state.leadSearchId = null;
+    state.leadSearchId = '';
     load();
   }
 

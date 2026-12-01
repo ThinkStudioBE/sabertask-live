@@ -18,9 +18,36 @@ from ..serializers import company_dict, contact_dict, deal_dict, deal_mrr
 router = APIRouter(prefix="/api", tags=["companies"])
 
 
+# Stages where somebody is actively working the deal. A company sitting in one
+# of these belongs on the board, not on the follow-up-later list.
+BUSY_STAGES = {s["key"] for s in config.STAGES if s["key"] != "won"}
+
+
+def _nurture_reason(own, client) -> Optional[str]:
+    """Why this company is on the follow-up list, or None if it is not.
+
+    Three ways in, and they are the three the floor actually means by "come
+    back to this later": a deal somebody parked, a deal that was lost, and a
+    client who left. Anything still being worked belongs on the board, and a
+    paying client belongs under Clients.
+    """
+    if any(d.stage in BUSY_STAGES for d in own):
+        return None
+    if client is not None and client.status == "active":
+        return None
+    if any(d.stage == "nurture" for d in own):
+        return "parked"
+    if client is not None and client.status == "churned":
+        return "churned"
+    if any(d.stage == "lost" for d in own):
+        return "lost"
+    return None
+
+
 @router.get("/companies")
 def list_companies(segment: str = "", country: str = "", owner_id: Optional[int] = None,
-                   q: str = "", session: Session = Depends(get_session),
+                   q: str = "", scope: str = "",
+                   session: Session = Depends(get_session),
                    user: User = Depends(current_user)):
     companies = session.exec(select(Company)).all()
     deals = session.exec(select(Deal)).all()
@@ -58,7 +85,11 @@ def list_companies(segment: str = "", country: str = "", owner_id: Optional[int]
         open_deals = [d for d in own if d.stage not in {"won", "lost"}]
         client = clients.get(company.id)
         contact = primary_by_company.get(company.id)
+        reason = _nurture_reason(own, client)
+        if scope == "nurture" and reason is None:
+            continue
         rows.append(company_dict(company, users.get(company.owner_id), {
+            "why": reason,
             "deal_count": len(own),
             "open_count": len(open_deals),
             "open_mrr": sum(deal_mrr(d) for d in open_deals),
