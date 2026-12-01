@@ -343,8 +343,22 @@ def check(lead: dict, answer: dict, crowd: Counter) -> dict:
         elif is_directory(host):
             out["why"].append("a directory: " + host)
         else:
-            base = "https://" + _host(claimed)
-            home = _fetch(base) or _fetch("http://" + _host(claimed))
+            # The address as it was named first, then the bare host, then with
+            # www in front. Plenty of sites answer on only one of those, and
+            # stripping the www off one that needs it read as "no answer".
+            given = claimed if claimed.startswith("http") else "https://" + claimed
+            home = None
+            for attempt in (given.split("#")[0], "https://" + host,
+                            "https://www." + host, "http://www." + host,
+                            "http://" + host):
+                home = _fetch(attempt)
+                if home is not None:
+                    # Kept as the scheme and host that answered, www included
+                    # when that is what worked: a link to the bare host of a
+                    # site that only answers on www opens nothing.
+                    parts = urlparse(attempt)
+                    base = parts.scheme + "://" + parts.netloc
+                    break
             if home is None:
                 out["why"].append("site did not answer")
             else:

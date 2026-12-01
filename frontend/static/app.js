@@ -1252,46 +1252,65 @@ function mailEditor(row) {
       + (row.subject ? 'Write it again' : 'Draft the mail') + '</button>';
   }
   if (row.subject) {
-    html += '<button class="btn sm" data-act="mail-copy">Copy</button>';
+    html += '<button class="btn sm" data-act="mail-preview">Preview</button>';
   }
-  var box = myMailbox();
   if (row.subject && row.status !== 'sent') {
-    html += '<button class="btn sm" data-act="mail-save">Save edits</button>';
-    if (box.connected) {
-      // The address is on the button: whoever presses it is who it comes from.
-      html += '<button class="btn primary sm" data-act="mail-send"'
-        + (row.to_email && row.status !== 'skipped' ? '' : ' disabled') + '>Send from '
-        + esc(box.email) + '</button>'
-        + '<button class="btn sm" data-act="mail-sent"'
-        + (row.to_email ? '' : ' disabled')
-        + ' title="You sent it from your own mail program: log it here">'
-        + 'I sent it myself</button>';
-    } else {
-      html += '<button class="btn primary sm" data-act="mail-sent"'
-        + (row.to_email ? '' : ' disabled') + '>I sent this</button>';
-    }
-  }
-  if (row.status !== 'sent' && row.status !== 'skipped') {
-    html += '<button class="btn sm" data-act="mail-skip">Do not write</button>';
+    html += '<button class="btn sm" data-act="mail-save">Save edits</button>'
+      + '<button class="btn primary sm" data-act="mail-send"'
+      + (row.to_email ? '' : ' disabled title="No mailbox on file for this prospect"')
+      + '>Send</button>';
   }
   html += '</div>';
-  if (row.status === 'sent' && row.sent_from) {
-    html += '<div class="mail-note">Sent from ' + esc(row.sent_from)
-      + '. The reply comes back to that mailbox.</div>';
+  var box = myMailbox();
+  if (row.status === 'sent') {
+    html += '<div class="mail-note">' + (row.sent_from
+      ? 'Sent from ' + esc(row.sent_from) + '. The reply comes back to that mailbox.'
+      : 'Sent and logged on the deal.') + '</div>';
   } else if (box.connected) {
     html += '<div class="mail-note">Send leaves from your own mailbox, '
       + esc(box.email) + ': it is in your Sent folder and the reply comes back '
       + 'to you. The deal is logged and moved on by itself.</div>';
-  } else if (box.configured) {
-    html += '<div class="mail-note">Connect your mailbox once and you can send '
-      + 'from here, as yourself. <a href="/api/mailbox/connect">Connect my '
-      + 'mailbox</a>. Until then: copy it, send it from your own mail program, '
-      + 'and press "I sent this".</div>';
   } else {
-    html += '<div class="mail-note">The mail goes out from your own mailbox. '
-      + '"I sent this" logs the touch and moves the deal on.</div>';
+    // Until the mailbox is connected, Send hands the mail to the user's own
+    // mail program, ready to go, and logs it once they say it went. Saying so
+    // here, so nobody presses Send thinking the platform sent it.
+    html += '<div class="mail-note">Send opens this mail in your own mail '
+      + 'program, ready to go, and logs it here once you say it went out.'
+      + (box.configured
+          ? ' <a href="/api/mailbox/connect">Connect your mailbox</a> and Send '
+            + 'sends it from here, as you.'
+          : '') + '</div>';
   }
   return html;
+}
+
+/* The mail as the prospect will get it: from whom, to whom, the subject and
+   the text exactly as it stands in the editor now, edits not yet saved
+   included. A plain-text mail, which is what goes out, so no styling is
+   added that the prospect would not see. */
+function previewParts() {
+  var me = (state.meta && state.meta.me) || {};
+  var box = myMailbox();
+  var subjectEl = document.getElementById('mail-subject');
+  var bodyEl = document.getElementById('mail-body');
+  var head = document.querySelector('.mail-head');
+  var toName = head ? (head.querySelector('.mail-to') || {}).textContent || '' : '';
+  toName = toName.replace(/^To\s+/, '');
+  var toAddress = head ? ((head.querySelector('.co-sub') || {}).textContent || '').trim() : '';
+  var person = toName && !/^(main contact|nobody yet)$/i.test(toName);
+  return {
+    subject: subjectEl ? subjectEl.value : '',
+    body: bodyEl ? bodyEl.value : '',
+    fromName: me.name || '',
+    fromAddress: box.connected ? box.email : (me.email || ''),
+    initials: me.initials || '',
+    color: me.color || '#4462f8',
+    to: person ? toName + ' <' + toAddress + '>' : toAddress,
+    toLabel: person ? toName : toAddress,
+    note: box.connected ? '' : 'Your mailbox is not connected, so Send opens '
+      + 'this in your own mail program and it leaves from whichever address '
+      + 'that program uses.'
+  };
 }
 
 /* Whether this user can send from here, and as whom. Read off /api/meta, so
@@ -1687,8 +1706,9 @@ function paintDrawer() {
 function dealDrawer(payload) {
   var deal = payload.deal;
   var mail = payload.mail || { status: 'none' };
-  var mailLabel = { none: 'Mail \u00b7 to write', draft: 'Mail \u00b7 drafted',
-    sent: 'Mail \u00b7 sent', skipped: 'Mail \u00b7 skipped' }[mail.status] || 'Mail';
+  // Counted like the other tabs: how many mails this deal holds, written or
+  // sent. Where it stands is on the tab itself, not on its label.
+  var mailLabel = 'Mail (' + ((mail.subject && mail.status !== 'skipped') ? 1 : 0) + ')';
   var tabs = [['overview', 'Overview'], ['mail', mailLabel],
     ['activity', 'Activity (' + payload.notes.length + ')'],
     ['contacts', 'Contacts (' + payload.contacts.length + ')'], ['quotes', 'Quotes (' + payload.quotes.length + ')']];
@@ -2585,29 +2605,77 @@ document.addEventListener('click', function (event) {
     }
   }
 
+  if (act === 'mail-preview') {
+    var pv = previewParts();
+    var pop = document.createElement('div');
+    pop.className = 'mail-preview-scrim';
+    pop.innerHTML = '<div class="mail-preview" role="dialog" aria-label="Preview of the mail">'
+      + '<div class="mp-bar"><span>Preview: how ' + esc(pv.toLabel) + ' sees it</span>'
+      + '<button class="btn sm" data-act="mail-preview-close">Close</button></div>'
+      + '<div class="mp-head">'
+      + '<div class="mp-subject">' + esc(pv.subject || '(no subject)') + '</div>'
+      + '<div class="mp-from"><span class="avatar" style="background:' + esc(pv.color) + '">'
+      + esc(pv.initials) + '</span><div><strong>' + esc(pv.fromName) + '</strong> '
+      + '<span class="mp-addr">&lt;' + esc(pv.fromAddress) + '&gt;</span>'
+      + '<div class="mp-addr">to ' + esc(pv.to) + '</div></div></div></div>'
+      + '<div class="mp-body">' + esc(pv.body) + '</div>'
+      + (pv.note ? '<div class="mp-note">' + esc(pv.note) + '</div>' : '')
+      + '</div>';
+    document.body.appendChild(pop);
+  }
+
+  if (act === 'mail-preview-close') {
+    var openPreview = document.querySelector('.mail-preview-scrim');
+    if (openPreview) openPreview.remove();
+  }
+
   if (act === 'mail-send') {
     var box = myMailbox();
     var subjectEl = document.getElementById('mail-subject');
     var bodyEl = document.getElementById('mail-body');
     var toEl = document.querySelector('.mail-head .co-sub');
-    // It cannot be taken back, so it asks once and names both ends.
-    if (!window.confirm('Send this mail now?\n\nFrom: ' + (box.email || 'your mailbox')
-        + '\nTo: ' + (toEl ? toEl.textContent : 'the contact')
-        + '\n\nIt leaves straight away and cannot be recalled.')) return;
-    target.disabled = true;
-    target.textContent = 'Sending';
-    api('/api/mail/' + mailDeal() + '/send', {
-      method: 'POST',
-      body: { subject: subjectEl ? subjectEl.value : null,
-              body: bodyEl ? bodyEl.value : null }
-    }).then(function (row) {
-      toast('Sent from ' + (row.sent_from || box.email));
-      afterMail();
-    }).catch(function (error) {
-      toast(error.message);
-      // A refusal may be about the connection itself; the next paint shows it.
-      refreshMeta().then(function () { var id = mailDeal(); if (id) openDeal(id, true); });
-    });
+    var toAddress = toEl ? toEl.textContent.trim() : '';
+    var subjectText = subjectEl ? subjectEl.value : '';
+    var bodyText = bodyEl ? bodyEl.value : '';
+    if (box.connected) {
+      // It cannot be taken back, so it asks once and names both ends.
+      if (!window.confirm('Send this mail now?\n\nFrom: ' + box.email
+          + '\nTo: ' + toAddress + '\n\nIt leaves straight away and cannot be recalled.')) return;
+      target.disabled = true;
+      target.textContent = 'Sending';
+      api('/api/mail/' + mailDeal() + '/send', {
+        method: 'POST', body: { subject: subjectText, body: bodyText }
+      }).then(function (row) {
+        toast('Sent from ' + (row.sent_from || box.email));
+        afterMail();
+      }).catch(function (error) {
+        toast(error.message);
+        refreshMeta().then(function () { var id = mailDeal(); if (id) openDeal(id, true); });
+      });
+      return;
+    }
+    // No mailbox connected: the mail goes to the user's own mail program,
+    // filled in, and is logged only once they say it went. Edits are saved
+    // first, so what is logged is what they sent.
+    var dealId = mailDeal();
+    api('/api/mail/' + dealId, { method: 'PATCH',
+      body: { subject: subjectText, body: bodyText } })
+      .catch(function () { return null; })
+      .then(function () {
+        window.location.href = 'mailto:' + encodeURIComponent(toAddress)
+          + '?subject=' + encodeURIComponent(subjectText)
+          + '&body=' + encodeURIComponent(bodyText);
+        setTimeout(function () {
+          if (!window.confirm('Did the mail go out to ' + toAddress + '?\n\n'
+              + 'Press OK once you have sent it from your mail program, and it '
+              + 'is logged on the deal.')) return;
+          api('/api/mail/' + dealId + '/sent', { method: 'POST', body: {} })
+            .then(function (row) {
+              toast('Logged as sent' + (row.stage === 'contacted' ? ', moved to contacted' : ''));
+              afterMail();
+            }).catch(function (error) { toast(error.message); });
+        }, 900);
+      });
   }
 
   if (act === 'mailbox-setup') {
@@ -2946,6 +3014,10 @@ function closeInfo() {
 }
 
 document.addEventListener('click', function (event) {
+  if (event.target.classList && event.target.classList.contains('mail-preview-scrim')) {
+    event.target.remove();
+    return;
+  }
   var dot = event.target.closest('.info-dot');
   var open = document.querySelector('.info-pop');
   if (!dot) {
@@ -2981,7 +3053,11 @@ document.addEventListener('click', function (event) {
 });
 
 document.addEventListener('keydown', function (event) {
-  if (event.key === 'Escape') closeInfo();
+  if (event.key === 'Escape') {
+    closeInfo();
+    var openPreview = document.querySelector('.mail-preview-scrim');
+    if (openPreview) openPreview.remove();
+  }
 });
 window.addEventListener('resize', closeInfo);
 window.addEventListener('scroll', function (event) {

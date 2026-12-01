@@ -16,6 +16,7 @@ import csv
 import sys
 from typing import List
 
+from sqlalchemy import func
 from sqlmodel import Session, delete, select
 
 from .db import engine, init_db
@@ -64,11 +65,12 @@ def load(path: str, country: str, source: str) -> int:
             print("  " + str(min(start + BATCH, len(rows))) + " / "
                   + str(len(rows)), flush=True)
 
-        total = session.exec(select(RegisterCompany).where(
-            RegisterCompany.country == country)).all()
-    print("[register] " + country + ": " + str(len(total)) + " companies from "
+        # Counted, not fetched: North America is a quarter of a million rows.
+        total = session.exec(select(func.count()).select_from(RegisterCompany)
+                             .where(RegisterCompany.country == country)).one()
+    print("[register] " + country + ": " + str(total) + " companies from "
           + source)
-    return len(total)
+    return total
 
 
 def main(argv: List[str]) -> None:
