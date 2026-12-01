@@ -298,9 +298,37 @@ def registration_on(page: str, osm_id: str) -> bool:
     return digits in re.sub(r"[\s.\-]", "", page)
 
 
+def phone_on(page: str, phone: str) -> bool:
+    """Whether this number stands on the page, however it is spaced: the last
+    seven digits in order, with only spaces, dashes, dots or brackets between
+    them. Seven, because the country code and a leading zero are written one
+    way on one page and the other way on the next."""
+    digits = re.sub(r"\D", "", phone or "")
+    if len(digits) < 7:
+        return False
+    tail = digits[-7:]
+    pattern = r"(?<!\d)" + r"[\s\-.()/]*".join(tail) + r"(?!\d)"
+    return bool(re.search(pattern, _plain(page)))
+
+
+def _phone_check(lead: dict, answer: dict) -> Optional[str]:
+    """The number the search named, if the page it named really carries it."""
+    phone = str(answer.get("phone") or "").strip()
+    source = str(answer.get("phone_source") or "").strip()
+    if lead.get("phone") or not phone or not source.startswith("http"):
+        return None
+    page = _fetch(source)
+    return phone[:40] if page and phone_on(page, phone) else None
+
+
 def check(lead: dict, answer: dict, crowd: Counter) -> dict:
     """What can be confirmed for this lead. Fetches pages, writes nothing."""
-    out = {"website": None, "email": None, "why": []}
+    out = {"website": None, "email": None, "phone": None, "why": []}
+    # The phone first: it does not need a website, and in Finland a register
+    # lead has neither until a search finds them.
+    out["phone"] = _phone_check(lead, answer)
+    if out["phone"]:
+        out["why"].append("phone on the page the search named")
     site = lead["website"]
     home = None
 
@@ -426,7 +454,7 @@ def run_once(dry: bool = False) -> dict:
                     continue
                 work.append(({"id": lead.id, "name": lead.name, "city": lead.city,
                               "website": lead.website, "osm_id": lead.osm_id,
-                              "email": lead.email},
+                              "email": lead.email, "phone": lead.phone},
                              answer if isinstance(answer, dict) else {}))
             orphans = [row.lead_id for row in waiting
                        if row.lead_id not in {w[0]["id"] for w in work}]
@@ -463,6 +491,10 @@ def run_once(dry: bool = False) -> dict:
                     lead.email = found["email"]
                     kept.append("mail")
                     tally["mail"] += 1
+                if found.get("phone") and not (lead.phone or "").strip():
+                    lead.phone = found["phone"]
+                    kept.append("phone")
+                    tally["phone"] += 1
                 if kept:
                     lead.score = _score_of(lead)
                     session.add(lead)
@@ -475,8 +507,8 @@ def run_once(dry: bool = False) -> dict:
                 session.rollback()
                 return dict(tally)
             session.commit()
-        print("  checked %5d | sites kept %4d | mailboxes kept %4d"
-              % (tally["checked"], tally["site"], tally["mail"]), flush=True)
+        print("  checked %5d | sites kept %4d | mailboxes kept %4d | phones kept %4d"
+              % (tally["checked"], tally["site"], tally["mail"], tally["phone"]), flush=True)
 
 
 def _search_state() -> str:

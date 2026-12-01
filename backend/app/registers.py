@@ -940,8 +940,37 @@ ADAPTERS = {
 # a user about where a country gets searched cannot drift from where the search
 # actually goes, and Denmark keeps running on the map until the day CVR_USER and
 # CVR_PASSWORD appear in the environment.
+_LOADED = {}
+
+
+def _loaded(code: str) -> bool:
+    """Whether a downloaded source has rows here, asked at most every five
+    minutes. Until it does, the country stays on the map and Settings does not
+    name a source that would answer nothing."""
+    import time
+    seen = _LOADED.get(code)
+    if seen and time.time() - seen[1] < 300:
+        return seen[0]
+    try:
+        from sqlalchemy import func
+        from sqlmodel import Session, select
+
+        from .db import engine
+        from .models import RegisterCompany
+        with Session(engine) as session:
+            there = bool(session.exec(
+                select(func.count()).select_from(RegisterCompany)
+                .where(RegisterCompany.country == code)).one())
+    except Exception:           # noqa: BLE001 - not knowing is not loaded
+        there = False
+    _LOADED[code] = (there, time.time())
+    return there
+
+
 GATES = {
     "DK": lambda: _cvr_auth() is not None,
+    "US": lambda: _loaded("US"),
+    "CA": lambda: _loaded("CA"),
 }
 
 

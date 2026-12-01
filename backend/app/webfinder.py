@@ -66,6 +66,34 @@ SYSTEM = (
 )
 
 
+# A deeper look, for the leads a single search found nothing for. Several
+# searches, in the country's own language, and the directories that list the
+# company are allowed as a way to its own site, never as the answer.
+DEEP_SYSTEM = (
+    "You look up one company in depth. You may search up to {searches} times. "
+    "Search in the language of the company's country as well as in English. "
+    "When a registration number is given, search for it too: national company "
+    "directories (in Finland finder.fi, asiakastieto.fi, kauppalehti.fi, "
+    "yritystele.fi, fonecta.fi) list it beside the company's own website and "
+    "phone number. Use a directory to find the company's own website, but never "
+    "answer a directory, a register, a map, a review site or a social media "
+    "page as the website.\n"
+    "Then answer with one JSON object and nothing else:\n"
+    '{{"website": "https://...", "email": "...", "email_source": "https://...", '
+    '"phone": "...", "phone_source": "https://..."}}\n'
+    "website: the company's own website, or null.\n"
+    "email: a general contact address of the company (info@, toimisto@, "
+    "asiakaspalvelu@, myynti@, or the one the company publishes as its contact) "
+    "that appears literally in the search results. Never build one from a "
+    "domain and never guess. null when none appears.\n"
+    "phone: the company's phone number as written in the results, or null.\n"
+    "email_source and phone_source: the address of the page where each one "
+    "stands, or null.\n"
+    "A company with the same name in another town, or with another registration "
+    "number, is a different company: answer null for it."
+)
+
+
 def _read(key: str) -> dict:
     """Straight from the table, because the row is written from outside and a
     cached copy would never see it change."""
@@ -144,6 +172,30 @@ def _next_leads(limit: int) -> list:
                  "osm_id": lead.osm_id} for lead in rows]
 
 
+def _named_leads(ids: list, started_at: str, limit: int) -> list:
+    """The leads an order names, that this order has not asked yet. A lead
+    asked by an earlier, shallower pass is asked again: that is the point."""
+    since = datetime.fromisoformat(started_at.rstrip("Z"))
+    with Session(engine) as session:
+        asked = {row.lead_id: row.asked_at for row in session.exec(
+            select(LeadWebSearch).where(LeadWebSearch.lead_id.in_(ids))).all()}
+        wanted = [i for i in ids if i not in asked or asked[i] < since][:limit]
+        rows = session.exec(select(Lead).where(Lead.id.in_(wanted))).all() if wanted else []
+        by_id = {lead.id: lead for lead in rows}
+        return [{"id": lead.id, "name": lead.name, "city": lead.city,
+                 "street": lead.street, "country": lead.country,
+                 "segment": lead.segment, "website": lead.website,
+                 "osm_id": lead.osm_id}
+                for lead in (by_id.get(i) for i in wanted) if lead is not None]
+
+
+def _cost(row: dict) -> float:
+    rate_in, rate_out = TOKEN_PRICE.get(row.get("model"), (4.0, 20.0))
+    return (row.get("searches", 0) * SEARCH_PRICE
+            + row.get("input_tokens", 0) * rate_in / 1e6
+            + row.get("output_tokens", 0) * rate_out / 1e6)
+
+
 def _facts(lead: dict) -> str:
     country = settings_store.country_label(lead["country"] or "",
                                            lead["country"] or "")
@@ -167,9 +219,11 @@ def _facts(lead: dict) -> str:
     return "\n".join(lines)
 
 
-def _ask(client, model: str, lead: dict) -> dict:
-    """One search, one answer. Returns what to store, never raises."""
-    tool = {"type": "web_search_20250305", "name": "web_search", "max_uses": 1}
+def _ask(client, model: str, lead: dict, deep: int = 0) -> dict:
+    """One answer, from one search or, when `deep` is a number, up to that many.
+    Returns what to store, never raises."""
+    tool = {"type": "web_search_20250305", "name": "web_search",
+            "max_uses": max(1, deep) if deep else 1}
     if lead["country"] and re.fullmatch(r"[A-Z]{2}", lead["country"]):
         tool["user_location"] = {"type": "approximate", "country": lead["country"]}
     row = {"lead_id": lead["id"], "model": model, "answer": None, "results": None,
@@ -177,8 +231,9 @@ def _ask(client, model: str, lead: dict) -> dict:
            "fatal": False}
     try:
         response = client.messages.create(
-            model=model, max_tokens=1000, system=SYSTEM, tools=[tool],
-            messages=[{"role": "user", "content": _facts(lead)}])
+            model=model, max_tokens=2000 if deep else 1000,
+            system=DEEP_SYSTEM.format(searches=deep) if deep else SYSTEM,
+            tools=[tool], messages=[{"role": "user", "content": _facts(lead)}])
     except Exception as error:      # noqa: BLE001 - the caller counts these
         name = type(error).__name__
         row["error"] = (name + ": " + str(error))[:300]
@@ -207,15 +262,20 @@ def _ask(client, model: str, lead: dict) -> dict:
                     if url:
                         urls.append({"url": url,
                                      "title": (getattr(hit, "title", "") or "")[:160]})
-    row["results"] = json.dumps(urls[:10])
-    match = re.search(r"\{.*\}", text, re.DOTALL)
+    row["results"] = json.dumps(urls[:20])
+    # The last object in the answer: a model that thinks aloud first can put
+    # an earlier brace in the text.
+    match = None
+    for found in re.finditer(r"\{[^{}]*\}", text, re.DOTALL):
+        match = found
     try:
         answer = json.loads(match.group(0)) if match else None
     except ValueError:
         answer = None
     if isinstance(answer, dict):
         row["answer"] = json.dumps({key: answer.get(key) for key in
-                                    ("website", "email", "email_source")})
+                                    ("website", "email", "email_source",
+                                     "phone", "phone_source")})
     else:
         row["error"] = "no JSON in the answer: " + text[:200]
     return row
@@ -491,24 +551,40 @@ def _run(order: dict) -> str:
     budget = float(order.get("budget_usd") or DEFAULT_BUDGET)
     workers = max(1, min(int(order.get("workers") or DEFAULT_WORKERS), 8))
     limit = int(order.get("max_leads") or 0)
+    # A named order: these leads, asked again, more deeply, with a budget of
+    # its own counted from what this order spent and not from the whole bill.
+    named = [int(i) for i in (order.get("lead_ids") or []) if str(i).isdigit()]
+    deep = max(0, min(int(order.get("deep") or 0), 6))
+    if named and not order.get("started_at"):
+        order["started_at"] = datetime.utcnow().isoformat() + "Z"
+        order["order_spent_usd"] = 0.0
+        order["order_asked"] = 0
+        _write(ORDER_KEY, order)
     failures = 0
     while True:
         _pipeline_pass()
         now = _read(ORDER_KEY)
         if now.get("state") != "run":
             return "stopped"
-        spent = _totals()
-        if spent["spent_usd"] >= budget:
-            return "budget reached"
-        if limit and spent["asked"] >= limit:
-            return "lead limit reached"
-        room = BATCH if not limit else min(BATCH, limit - spent["asked"])
-        leads = _next_leads(room)
+        if named:
+            if float(now.get("order_spent_usd") or 0) >= budget:
+                return "budget reached"
+            leads = _named_leads(named, now["started_at"], BATCH)
+        else:
+            spent = _totals()
+            if spent["spent_usd"] >= budget:
+                return "budget reached"
+            if limit and spent["asked"] >= limit:
+                return "lead limit reached"
+            room = BATCH if not limit else min(BATCH, limit - spent["asked"])
+            leads = _next_leads(room)
         if not leads:
             return "done"
         with futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            rows = list(pool.map(lambda lead: _ask(client, model, lead), leads))
+            rows = list(pool.map(lambda lead: _ask(client, model, lead, deep), leads))
         fatal = None
+        spent_now = 0.0
+        asked_now = 0
         with Session(engine) as session:
             for row in rows:
                 if row.pop("fatal"):
@@ -519,8 +595,24 @@ def _run(order: dict) -> str:
                     failures += 1
                     continue
                 failures = 0
+                spent_now += _cost(row)
+                asked_now += 1
+                # Asked before: the bill so far stays on the row, so the
+                # totals keep counting what was spent on this lead in all.
+                before = session.get(LeadWebSearch, row["lead_id"])
+                if before is not None:
+                    row["searches"] += before.searches
+                    row["input_tokens"] += before.input_tokens
+                    row["output_tokens"] += before.output_tokens
+                    row["asked_at"] = datetime.utcnow()
                 session.merge(LeadWebSearch(**row))
             session.commit()
+        if named:
+            now = _read(ORDER_KEY)
+            now["order_spent_usd"] = round(float(now.get("order_spent_usd") or 0)
+                                           + spent_now, 4)
+            now["order_asked"] = int(now.get("order_asked") or 0) + asked_now
+            _write(ORDER_KEY, now)
         if fatal:
             return "blocked: " + fatal
         if failures >= GIVE_UP_AFTER:
