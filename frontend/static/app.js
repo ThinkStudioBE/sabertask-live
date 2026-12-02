@@ -68,7 +68,7 @@ function mapsLink(row) {
    map is run by volunteers and a search that pulls thousands of rows is a bad
    neighbour. Lifting it for real means a paid source, not a bigger number. */
 function leadCapNote(cap, tail) {
-  return 'This trial returns at most ' + (cap || 50) + ' leads per country, '
+  return 'This trial returns at most ' + num(cap || 50) + ' leads per country, '
     + (tail || '') + ' The full version has no cap.';
 }
 
@@ -118,10 +118,22 @@ function fx() {
     || { per_base: 1, symbol: 'kr' };
 }
 
+/* A whole number the way people here read it: 10.000, with a dot between the
+   thousands, so a count of twelve thousand is not taken for twelve. Anything
+   that is not a whole number (a percentage with a decimal, a dash for "not
+   known") is left exactly as it came. */
+function num(value) {
+  if (value === null || value === undefined || value === '') return '';
+  var n = Number(value);
+  if (!isFinite(n) || Math.round(n) !== n) return String(value);
+  var digits = String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (n < 0 ? '-' : '') + digits;
+}
+
 function money(amount) {
   var rate = fx();
   var whole = Math.round((amount || 0) * rate.per_base);
-  return whole.toLocaleString('da-DK').replace(/,/g, '.') + ' ' + rate.symbol;
+  return num(whole) + ' ' + rate.symbol;
 }
 
 function moneyShort(amount) {
@@ -370,11 +382,11 @@ function viewToday() {
   if (!data) return '<div class="view"><div class="empty">Loading</div></div>';
 
   var html = '<div class="kpis">'
-    + '<div class="kpi accent"><div class="k">Needs you now</div><div class="v">' + data.due_now
-    + '</div><div class="sub">' + data.counts.overdue + ' overdue, ' + data.counts.today + ' due today</div></div>'
-    + '<div class="kpi"><div class="k">This week</div><div class="v">' + data.counts.week + '</div></div>'
-    + '<div class="kpi"><div class="k">Later</div><div class="v">' + data.counts.later + '</div></div>'
-    + '<div class="kpi"><div class="k">No date</div><div class="v">' + data.counts.no_date
+    + '<div class="kpi accent"><div class="k">Needs you now</div><div class="v">' + num(data.due_now)
+    + '</div><div class="sub">' + num(data.counts.overdue) + ' overdue, ' + num(data.counts.today) + ' due today</div></div>'
+    + '<div class="kpi"><div class="k">This week</div><div class="v">' + num(data.counts.week) + '</div></div>'
+    + '<div class="kpi"><div class="k">Later</div><div class="v">' + num(data.counts.later) + '</div></div>'
+    + '<div class="kpi"><div class="k">No date</div><div class="v">' + num(data.counts.no_date)
     + '</div><div class="sub">steps nobody has dated</div></div>'
     + '</div>';
 
@@ -394,7 +406,7 @@ function viewToday() {
   if (setup.length) {
     any = true;
     html += '<div class="feed-group"><h2 style="margin-top:0">Set up first '
-      + '<span class="count-pill">' + setup.length + '</span></h2>';
+      + '<span class="count-pill">' + num(setup.length) + '</span></h2>';
     setup.forEach(function (task) {
       var go = task.link
         ? '<a class="btn primary sm" href="' + esc(task.link) + '">Do it</a>'
@@ -415,7 +427,7 @@ function viewToday() {
     if (!items.length) return;
     any = true;
     html += '<div class="feed-group"><h2 style="margin-top:0">' + GROUP_TITLES[key]
-      + ' <span class="count-pill">' + items.length + '</span></h2>';
+      + ' <span class="count-pill">' + num(items.length) + '</span></h2>';
     items.forEach(function (item) {
       html += '<div class="feed-item">'
         + '<div class="seg-bar" style="background:' + (item.segment_color || '#cbd5e1') + '"></div>'
@@ -447,7 +459,7 @@ function viewPipeline() {
 
   var html = '<div class="kpis">'
     + '<div class="kpi accent"><div class="k">Open pipeline</div><div class="v">' + money(totals.mrr)
-    + '</div><div class="sub">' + totals.count + ' deals, monthly recurring</div></div>'
+    + '</div><div class="sub">' + num(totals.count) + ' deals, monthly recurring</div></div>'
     + '<div class="kpi"><div class="k">Weighted</div><div class="v">' + money(totals.weighted)
     + '</div><div class="sub">by stage probability</div></div>'
     + '<div class="kpi"><div class="k">Contract value</div><div class="v">' + moneyShort(totals.acv)
@@ -463,7 +475,7 @@ function viewPipeline() {
       + '<div class="k">' + esc(row.short) + '</div>'
       + '<div class="line"><span class="v">' + moneyShort(row.mrr) + '</span>'
       + '<span class="sub">' + (row.count
-          ? row.count + (row.count === 1 ? ' deal' : ' deals') : 'no deals yet')
+          ? num(row.count) + (row.count === 1 ? ' deal' : ' deals') : 'no deals yet')
       + '</span></div></div>';
   });
   html += '</div></div>';
@@ -499,7 +511,7 @@ function boardHtml(data) {
     var sum = list.reduce(function (total, deal) { return total + deal.mrr; }, 0);
     html += '<div class="col" data-stage="' + key + '">'
       + '<h3' + (stage.hint ? ' title="' + esc(stage.hint) + '"' : '') + '>'
-      + '<span>' + esc(label) + ' <span class="count-pill">' + list.length + '</span></span>'
+      + '<span>' + esc(label) + ' <span class="count-pill">' + num(list.length) + '</span></span>'
       + '<span class="col-mrr">' + moneyShort(sum) + '</span></h3>';
     list.forEach(function (deal) {
       html += '<div class="deal-card" draggable="true" data-deal="' + deal.id + '">'
@@ -511,7 +523,7 @@ function boardHtml(data) {
         + '<div class="row">' + segTag(deal)
         + '<span class="meta">' + esc(deal.flag) + ' ' + esc(deal.city || '') + '</span></div>'
         + '<div class="row"><span class="mrr">' + money(deal.mrr) + '</span>'
-        + '<span class="meta">/ mo &middot; ' + deal.seats + ' users'
+        + '<span class="meta">/ mo &middot; ' + num(deal.seats) + ' users'
         + (deal.seats_estimated ? ' <span title="An estimate, not a count '
           + 'of their field staff">est.</span>' : '') + '</span></div>'
         + '<div class="row">' + (deal.owner ? avatar(deal.owner) : '')
@@ -591,7 +603,7 @@ function viewCompanies() {
       + ' <span class="sub-sep">&middot;</span> '
       + (company.website ? webLink(company.website) + ' <span class="sub-sep">&middot;</span> ' : '')
       + mapsLink(company) + '</div></td>'
-      + '<td class="hide-sm">' + (company.field_staff || '-') + '<div class="co-sub">'
+      + '<td class="hide-sm">' + (company.field_staff ? num(company.field_staff) : '-') + '<div class="co-sub">'
       + (company.sites ? company.sites + ' sites' : '') + '</div></td>'
       + '<td class="hide-sm" style="max-width:180px"><div class="co-sub" style="margin:0">'
       + esc(company.current_tool || '-') + '</div></td>'
@@ -919,7 +931,7 @@ function viewSettings() {
   data.countries.forEach(function (row) {
     html += '<span class="set-chip">' + esc(row.flag) + ' ' + esc(row.label)
       + ' <span class="co-sub" style="margin:0">' + esc(row.key) + '</span>'
-      + (row.in_use ? '<span class="chip-count">' + row.in_use + '</span>' : '')
+      + (row.in_use ? '<span class="chip-count">' + num(row.in_use) + '</span>' : '')
       + (row.register
           ? '<span class="chip-reg" title="Searched in the official business '
             + 'register">' + esc(row.register) + '</span>'
@@ -977,10 +989,10 @@ function viewLeads() {
   var counts = data.counts;
 
   var html = '<div class="kpis">'
-    + '<div class="kpi accent"><div class="k">To review</div><div class="v">' + counts.new
+    + '<div class="kpi accent"><div class="k">To review</div><div class="v">' + num(counts.new)
     + '</div><div class="sub">found, not judged yet</div></div>'
-    + '<div class="kpi"><div class="k">In the pipeline</div><div class="v">' + counts.added + '</div></div>'
-    + '<div class="kpi"><div class="k">Dismissed</div><div class="v">' + counts.dismissed + '</div></div>'
+    + '<div class="kpi"><div class="k">In the pipeline</div><div class="v">' + num(counts.added) + '</div></div>'
+    + '<div class="kpi"><div class="k">Dismissed</div><div class="v">' + num(counts.dismissed) + '</div></div>'
     + '</div>';
 
   html += '<div class="view">';
@@ -1001,16 +1013,16 @@ function viewLeads() {
     + '</div>';
   if (state.leadResult) {
     var r = state.leadResult;
-    html += '<div class="lead-result">' + r.shown + ' on the list for '
+    html += '<div class="lead-result">' + num(r.shown) + ' on the list for '
       + esc((r.criteria.segments || []).join(', ')) + ' in '
       + esc((r.criteria.cities || []).join(', '))
-      + (r.already_known ? ' &middot; ' + r.already_known + ' already known' : '')
+      + (r.already_known ? ' &middot; ' + num(r.already_known) + ' already known' : '')
       + (r.criteria.sites_from_email
-          ? ' &middot; ' + r.criteria.sites_from_email
+          ? ' &middot; ' + num(r.criteria.sites_from_email)
             + ' website found behind their mail address'
           : '')
       + (r.capped
-          ? ' &middot; there were more: the trial stops at ' + r.limit
+          ? ' &middot; there were more: the trial stops at ' + num(r.limit)
             + ' per country'
           : '')
       + ((r.skipped && r.skipped.length)
@@ -1057,7 +1069,7 @@ function viewLeads() {
     + (data.countries || []).map(function (row) {
         return '<option value="' + esc(row.key) + '"'
           + (state.leadCountry === row.key ? ' selected' : '') + '>'
-          + esc(row.flag) + ' ' + esc(row.label) + ' (' + row.count + ')</option>';
+          + esc(row.flag) + ' ' + esc(row.label) + ' (' + num(row.count) + ')</option>';
       }).join('')
     + '</select>'
     + '<select data-filter="leadSize">'
@@ -1086,7 +1098,7 @@ function viewLeads() {
     // nobody clicks it wondering what "all" covers.
     + (state.leadStatus === 'new' && data.rows.length
         ? '<button class="btn primary sm" data-act="lead-add-all">Add all '
-          + data.matching + '</button>'
+          + num(data.matching) + '</button>'
         : '')
     + '</div>';
 
@@ -1094,11 +1106,11 @@ function viewLeads() {
     var meer = data.matching > data.rows.length;
     html += '<div class="co-sub" style="margin:0 0 10px">'
       + (meer
-          ? 'Showing the best ' + data.rows.length + ' of ' + data.matching
+          ? 'Showing the best ' + num(data.rows.length) + ' of ' + num(data.matching)
             + ' matches, highest fit first. Narrow with the filters to see the rest.'
-          : data.rows.length + ' on this list')
+          : num(data.rows.length) + ' on this list')
       + (data.sized
-          ? ' &middot; ' + data.sized
+          ? ' &middot; ' + num(data.sized)
             + (data.sized === 1 ? ' carries' : ' carry') + ' a headcount'
           : ' &middot; none of these carry a headcount, so a size filter has '
             + 'nothing to work with here')
@@ -1134,7 +1146,7 @@ function viewLeads() {
       + '</div></td>'
       + '<td class="hide-sm col-where">' + esc(row.flag) + ' ' + esc(row.city || '')
       + '<div class="co-sub">' + esc(row.street || '') + '</div></td>'
-      + '<td class="hide-sm col-staff">' + (row.field_staff ? row.field_staff : '-')
+      + '<td class="hide-sm col-staff">' + (row.field_staff ? num(row.field_staff) : '-')
       + '<div class="co-sub">in the field</div></td>'
       + '<td class="hide-sm col-contact"><div class="co-sub" style="margin:0">'
       + esc(row.phone || '')
@@ -1208,8 +1220,8 @@ function searchHistory() {
         var brief = row.brief.length > 54 ? row.brief.slice(0, 53) + '\u2026' : row.brief;
         return '<option value="' + row.id + '"'
           + (String(state.leadSearchId) === String(row.id) ? ' selected' : '') + '>'
-          + esc(brief) + ' (' + row.kept
-          + (row.added ? ', ' + row.added + ' added' : '') + ')</option>';
+          + esc(brief) + ' (' + num(row.kept)
+          + (row.added ? ', ' + num(row.added) + ' added' : '') + ')</option>';
       }).join('')
     + '</select>';
 }
@@ -1248,7 +1260,7 @@ function mailEditor(row) {
     + '</div><div class="co-sub">' + (row.to_email ? esc(row.to_email) : 'This prospect has no contact mailbox, so it cannot go out.')
     + '</div></div>'
     + '<div style="text-align:right">' + mailState(row)
-    + '<div class="mail-why">' + esc(row.field_staff || 0) + ' field staff &middot; runs '
+    + '<div class="mail-why">' + num(row.field_staff || 0) + ' field staff &middot; runs '
     + esc(row.current_tool || 'nothing we know of')
     + (row.language ? '<br>writes ' + esc(row.language) : '') + '</div></div></div>'
     // The floor template only speaks English. Saying so beats letting somebody
@@ -1469,13 +1481,13 @@ function viewClients() {
   var html = '<div class="kpis">'
     + '<div class="kpi accent"><div class="k">Live MRR</div><div class="v">' + money(stats.mrr)
     + '</div><div class="sub">' + money(stats.arr) + ' a year</div></div>'
-    + '<div class="kpi"><div class="k">Clients</div><div class="v">' + stats.count
-    + '</div><div class="sub">' + stats.seats + ' users live</div></div>'
-    + '<div class="kpi"><div class="k">Check-in due</div><div class="v">' + stats.due_now + '</div></div>'
-    + '<div class="kpi"><div class="k">At risk</div><div class="v">' + stats.at_risk
-    + '</div><div class="sub">' + stats.watch + ' on watch</div></div>'
+    + '<div class="kpi"><div class="k">Clients</div><div class="v">' + num(stats.count)
+    + '</div><div class="sub">' + num(stats.seats) + ' users live</div></div>'
+    + '<div class="kpi"><div class="k">Check-in due</div><div class="v">' + num(stats.due_now) + '</div></div>'
+    + '<div class="kpi"><div class="k">At risk</div><div class="v">' + num(stats.at_risk)
+    + '</div><div class="sub">' + num(stats.watch) + ' on watch</div></div>'
     + '<div class="kpi"><div class="k">Retention</div><div class="v">' + stats.retention + '%'
-    + '</div><div class="sub">' + stats.churned + ' churned</div></div>'
+    + '</div><div class="sub">' + num(stats.churned) + ' churned</div></div>'
     + '</div>';
 
   html += '<div class="filterbar">' + segFilter()
@@ -1495,12 +1507,12 @@ function viewClients() {
       + '"></div>' + segTag(client) + '</div></td>'
       + '<td><div class="co-name">' + esc(client.company) + '</div>'
       + '<div class="co-sub">' + esc(client.flag) + ' ' + esc(client.city || '') + ' &middot; '
-      + client.seats + ' users</div></td>'
+      + num(client.seats) + ' users</div></td>'
       + '<td><span class="health" style="background:' + client.health_color + '"></span> '
       + esc(client.health_label) + '</td>'
       + '<td class="hide-sm">' + (client.status === 'churned'
         ? '<span class="stage-tag lost">churned</span>' : dueTag(client.next_meeting_date)) + '</td>'
-      + '<td class="hide-sm">' + client.months_live + ' months</td>'
+      + '<td class="hide-sm">' + num(client.months_live) + ' months</td>'
       + '<td class="hide-sm"><div class="owner-cell">' + avatar(client.owner)
       + '<span>' + esc(client.owner ? client.owner.name.split(' ')[0] : '') + '</span></div></td>'
       + '<td class="num"><strong>' + money(client.mrr) + '</strong></td></tr>';
@@ -1518,10 +1530,10 @@ function viewReports() {
 
   var html = '<div class="kpis">'
     + '<div class="kpi accent"><div class="k">Open pipeline</div><div class="v">' + money(head.open_mrr)
-    + '</div><div class="sub">' + head.open_count + ' deals</div></div>'
+    + '</div><div class="sub">' + num(head.open_count) + ' deals</div></div>'
     + '<div class="kpi"><div class="k">Weighted</div><div class="v">' + money(head.weighted) + '</div></div>'
     + '<div class="kpi"><div class="k">Live MRR</div><div class="v">' + money(head.live_mrr)
-    + '</div><div class="sub">' + head.won_count + ' deals won</div></div>'
+    + '</div><div class="sub">' + num(head.won_count) + ' deals won</div></div>'
     + '<div class="kpi"><div class="k">Win rate</div><div class="v">'
     + (head.win_rate === null ? '-' : head.win_rate + '%') + '</div></div>'
     + '<div class="kpi"><div class="k">Days to win</div><div class="v">'
@@ -1544,11 +1556,11 @@ function viewReports() {
     html += '<tr style="cursor:default">'
       + '<td><div class="seg-cell"><div class="seg-stripe" style="background:' + row.color + '"></div>'
       + '<strong>' + esc(row.label) + '</strong></div></td>'
-      + '<td class="num">' + (row.people || '-') + '</td>'
-      + '<td class="num">' + row.open_count + '</td>'
+      + '<td class="num">' + (row.people ? num(row.people) : '-') + '</td>'
+      + '<td class="num">' + num(row.open_count) + '</td>'
       + '<td class="num"><strong>' + money(row.open_mrr) + '</strong></td>'
       + '<td class="num">' + money(row.weighted) + '</td>'
-      + '<td class="num">' + row.won_count + '</td>'
+      + '<td class="num">' + num(row.won_count) + '</td>'
       + '<td class="num">' + money(row.won_mrr) + '</td>'
       + '<td class="num">' + (row.win_rate === null ? '-' : row.win_rate + '%') + '</td></tr>';
   });
@@ -1565,11 +1577,11 @@ function viewReports() {
   (data.by_country || []).forEach(function (row) {
     html += '<tr style="cursor:default">'
       + '<td><strong>' + esc(row.flag) + ' ' + esc(row.label) + '</strong></td>'
-      + '<td class="num">' + (row.people || '-') + '</td>'
-      + '<td class="num">' + row.open_count + '</td>'
+      + '<td class="num">' + (row.people ? num(row.people) : '-') + '</td>'
+      + '<td class="num">' + num(row.open_count) + '</td>'
       + '<td class="num"><strong>' + money(row.open_mrr) + '</strong></td>'
       + '<td class="num">' + money(row.weighted) + '</td>'
-      + '<td class="num">' + row.won_count + '</td>'
+      + '<td class="num">' + num(row.won_count) + '</td>'
       + '<td class="num">' + money(row.won_mrr) + '</td>'
       + '<td class="num">' + (row.win_rate === null ? '-' : row.win_rate + '%') + '</td></tr>';
   });
@@ -1614,7 +1626,7 @@ function viewReports() {
         }).join('')
         : '<span class="co-sub" style="margin:0">all industries</span>')
       + '</div></div></div></td>'
-      + '<td class="num">' + row.open_count + '<div class="co-sub">' + moneyShort(row.open_mrr) + '</div></td>'
+      + '<td class="num">' + num(row.open_count) + '<div class="co-sub">' + moneyShort(row.open_mrr) + '</div></td>'
       + '<td class="num">' + money(row.won_mrr) + '</td>'
       + '<td class="num">' + (row.win_rate === null ? '-' : row.win_rate + '%') + '</td></tr>';
   });
@@ -1626,7 +1638,7 @@ function viewReports() {
     + '</tr></thead><tbody>';
   data.channels.forEach(function (row) {
     html += '<tr style="cursor:default"><td>' + esc(row.label) + '</td>'
-      + '<td class="num">' + row.count + '</td>'
+      + '<td class="num">' + num(row.count) + '</td>'
       + '<td class="num">' + row.engage_rate + '%</td>'
       + '<td class="num">' + money(row.won_mrr) + '</td></tr>';
   });
@@ -1637,7 +1649,7 @@ function viewReports() {
   if (!data.lost.length) html += '<div class="co-sub">Nothing lost yet.</div>';
   data.lost.forEach(function (row) {
     html += '<div style="margin-bottom:13px"><div style="display:flex;justify-content:space-between">'
-      + '<strong>' + esc(row.label) + '</strong><span>' + row.count + ' &middot; ' + money(row.mrr) + '</span></div>';
+      + '<strong>' + esc(row.label) + '</strong><span>' + num(row.count) + ' &middot; ' + money(row.mrr) + '</span></div>';
     row.notes.forEach(function (note) {
       html += '<div class="co-sub" style="margin-top:4px">' + esc(note.company) + ': ' + esc(note.note) + '</div>';
     });
@@ -1749,7 +1761,7 @@ function dealDrawer(payload) {
     html += '<div class="money-box"><div class="lbl">Monthly recurring</div>'
       + '<div class="big">' + money(deal.mrr) + '</div>';
     deal.seat_lines.forEach(function (line) {
-      html += '<div class="seat-row"><div><strong>' + line.seats + '</strong> &times; ' + esc(line.label)
+      html += '<div class="seat-row"><div><strong>' + num(line.seats) + '</strong> &times; ' + esc(line.label)
         + '<div class="who">' + (line.rate_missing ? 'price still to agree'
           : money(line.rate) + ' per user / month') + '</div></div>'
         + '<div><strong>' + (line.rate_missing ? '-' : money(line.mrr)) + '</strong></div></div>';
@@ -1779,12 +1791,12 @@ function dealDrawer(payload) {
     html += '<dl class="kv">'
       + '<dt>Industry</dt><dd>' + segTag(deal) + ' ' + esc(deal.segment_label) + '</dd>'
       + '<dt>Plan</dt><dd>' + esc(deal.plan_label) + '</dd>'
-      + '<dt>Users</dt><dd>' + deal.seats + ' of ' + (deal.field_staff || '?')
+      + '<dt>Users</dt><dd>' + num(deal.seats) + ' of ' + (deal.field_staff ? num(deal.field_staff) : '?')
         + (deal.seats_estimated && deal.field_staff ? ' employees' : ' field staff')
       + (deal.seats_estimated
           ? '<div class="hs-warn" style="margin-top:4px">'
             + (deal.field_staff
-              ? 'An estimate: ' + deal.field_staff + ' is the whole organisation, '
+              ? 'An estimate: ' + num(deal.field_staff) + ' is the whole organisation, '
                 + 'not the people who would carry the app. Ask how many work in '
                 + 'the field and set the seats.'
               : 'A starter figure, not a count: nobody has their headcount yet. '
@@ -1794,7 +1806,7 @@ function dealDrawer(payload) {
       + '<dt>Probability</dt><dd>' + deal.probability + '%, weighted ' + money(deal.weighted) + '</dd>'
       + '<dt>Source</dt><dd>' + esc(deal.channel_label) + '</dd>'
       + '<dt>Touches</dt><dd>' + deal.touch_count
-      + (deal.days_since_touch !== null ? ', last ' + deal.days_since_touch + ' days ago' : '') + '</dd>'
+      + (deal.days_since_touch !== null ? ', last ' + num(deal.days_since_touch) + ' days ago' : '') + '</dd>'
       + '<dt>Expected close</dt><dd>' + esc(deal.expected_close_date || 'not set') + '</dd>'
       + '</dl>';
 
@@ -1880,7 +1892,7 @@ function dealDrawer(payload) {
         + '<div><div style="font-weight:700">' + esc(quote.number)
         + ' <span class="stage-tag' + (quote.status === 'accepted' ? ' won' : '') + '">'
         + esc(quote.status) + '</span></div>'
-        + '<div class="co-sub">' + money(quote.mrr) + ' / mo &middot; ' + quote.seats + ' users &middot; '
+        + '<div class="co-sub">' + money(quote.mrr) + ' / mo &middot; ' + num(quote.seats) + ' users &middot; '
         + quote.contract_months + ' months &middot; ' + money(quote.acv) + ' total</div></div>'
         + '<a class="btn sm" href="' + esc(quote.url) + '" target="_blank">Open</a></div>';
     });
@@ -1903,7 +1915,7 @@ function clientDrawer(payload) {
 
   html += '<div class="money-box"><div class="lbl">Live monthly recurring</div>'
     + '<div class="big">' + money(client.mrr) + '</div>'
-    + '<div class="seat-row"><div>' + client.seats + ' users live</div>'
+    + '<div class="seat-row"><div>' + num(client.seats) + ' users live</div>'
     + '<div>' + money(client.arr) + ' a year</div></div></div>';
 
   html += '<dl class="kv">'
@@ -1956,7 +1968,7 @@ function companyDrawer(payload) {
     + '<button class="btn ghost sm" data-act="close-drawer">Close</button></div></header>'
     + '<div class="content"><dl class="kv">'
     + '<dt>Industry</dt><dd>' + esc(company.segment_label) + '</dd>'
-    + '<dt>Field staff</dt><dd>' + (company.field_staff || '-') + '</dd>'
+    + '<dt>Field staff</dt><dd>' + (company.field_staff ? num(company.field_staff) : '-') + '</dd>'
     + '<dt>Sites</dt><dd>' + (company.sites || '-') + '</dd>'
     + '<dt>Runs today</dt><dd>' + esc(company.current_tool || '-') + '</dd>'
     + '<dt>Website</dt><dd>'
@@ -2473,8 +2485,8 @@ document.addEventListener('click', function (event) {
     toast('Sending everything to HubSpot');
     api('/api/hubspot/sync', { method: 'POST' })
       .then(function (data) {
-        toast(data.synced + ' in HubSpot'
-          + (data.failed ? ', ' + data.failed + ' failed' : ''));
+        toast(num(data.synced) + ' in HubSpot'
+          + (data.failed ? ', ' + num(data.failed) + ' failed' : ''));
         load();
       }).catch(function (error) { toast(error.message); });
   }
@@ -2516,7 +2528,7 @@ document.addEventListener('click', function (event) {
         state.leadSearching = false;
         state.leadResult = result;
         state.leadSearchId = result.search_id;
-        toast(result.shown + ' on the list');
+        toast(num(result.shown) + ' on the list');
         load();
       }).catch(function (error) {
         state.leadSearching = false;
@@ -2540,7 +2552,7 @@ document.addEventListener('click', function (event) {
     // than what it says. And it asks first: on an unfiltered list this is
     // thousands of companies in the pipeline at once.
     var hoeveel = (state.data.leads && state.data.leads.matching) || 0;
-    if (hoeveel > 50 && !window.confirm('Add all ' + hoeveel + ' of these to the '
+    if (hoeveel > 50 && !window.confirm('Add all ' + num(hoeveel) + ' of these to the '
         + 'pipeline? They each become a company and a deal, routed to whoever '
         + 'covers their country.')) return;
     toast('Adding ' + hoeveel);
@@ -2553,9 +2565,9 @@ document.addEventListener('click', function (event) {
       }
     }).then(function (result) {
       var desks = Object.keys(result.owners).map(function (name) {
-        return result.owners[name] + ' to ' + name;
+        return num(result.owners[name]) + ' to ' + name;
       }).join(', ');
-      toast(result.added + ' added' + (desks ? ': ' + desks : ''));
+      toast(num(result.added) + ' added' + (desks ? ': ' + desks : ''));
       load();
     }).catch(function (error) { toast(error.message); });
   }
@@ -2811,10 +2823,10 @@ document.addEventListener('click', function (event) {
       .then(function (out) {
         var bits = [];
         if (out.added.length) {
-          bits.push(out.added.length + ' suggested: '
+          bits.push(num(out.added.length) + ' suggested: '
             + out.added.map(function (c) { return c.name; }).join(', '));
         }
-        if (out.field_staff) bits.push(out.field_staff + ' people, seats recounted');
+        if (out.field_staff) bits.push(num(out.field_staff) + ' people, seats recounted');
         toast(bits.length ? bits.join(' \u00b7 ')
           : 'Nothing found' + (out.reason ? ': ' + out.reason : ''));
         if (bits.length) { openDeal(state.drawer.data.deal.id); load(); }
@@ -2942,7 +2954,7 @@ document.addEventListener('click', function (event) {
       })
       .then(function (result) {
         closeModal();
-        toast(result.created + ' imported, ' + result.skipped + ' skipped');
+        toast(num(result.created) + ' imported, ' + num(result.skipped) + ' skipped');
         load();
       })
       .catch(function (error) { toast(error.message); });
