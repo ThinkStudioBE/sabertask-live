@@ -690,6 +690,18 @@ function teamPanel() {
       : row.state === 'invited'
         ? '<span class="stage-tag nurture">invited, waiting</span>'
         : '<span class="stage-tag">no invitation yet</span>';
+    // Whether a cold mail can leave from this person's own mailbox. "No
+    // mailbox yet" only once they have signed in: before that it is the
+    // invitation they are waiting on, not the mailbox.
+    var mailbox_label = row.mailbox === 'on'
+      ? ' <span class="stage-tag won" title="Cold mail leaves from '
+        + esc(row.mailbox_email || '') + '">mailbox connected</span>'
+      : row.mailbox === 'broken'
+        ? ' <span class="stage-tag lost" title="' + esc(row.mailbox_problem || '')
+          + '">mailbox needs reconnecting</span>'
+        : row.mailbox === 'off' && row.state === 'in'
+          ? ' <span class="stage-tag">no mailbox yet</span>'
+          : '';
     html += '<div class="team-row' + (row.active ? '' : ' off') + '">'
       + '<span class="avatar" style="background:' + esc(row.color) + '">'
       + esc(row.initials) + '</span>'
@@ -713,7 +725,7 @@ function teamPanel() {
           ? ' <span class="sub-sep">&middot;</span> '
             + row.segment_labels.map(esc).join(', ')
           : '')
-      + ' <span class="sub-sep">&middot;</span> ' + state_label
+      + ' <span class="sub-sep">&middot;</span> ' + state_label + mailbox_label
       + '</div>'
       + (row.shared && row.shared.length
           ? '<div class="co-sub">Shares ' + row.shared.map(esc).join(', ')

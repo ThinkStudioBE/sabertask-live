@@ -22,7 +22,7 @@ from sqlmodel import Session, select
 from .. import config, invites, mailer, settings_store
 from ..auth import current_admin, current_user, hash_password, is_admin
 from ..db import get_session
-from ..models import User
+from ..models import Mailbox, User
 from ..routing import rep_regions, rep_segments
 
 router = APIRouter(prefix="/api", tags=["users"])
@@ -74,7 +74,18 @@ def parse_segments(raw: Optional[str]) -> Optional[str]:
     return ",".join(keys) or None
 
 
-def account_dict(user: User, claims=None) -> dict:
+def mailbox_state(user: User, box: Optional[Mailbox]) -> Optional[str]:
+    """Whether this person can send cold mail from their own mailbox: "on",
+    "broken" (connected once, Google refuses it now) or "off". None for an
+    address that could never connect one, such as the Think Studio account,
+    so the row does not nag about something that cannot be done."""
+    if box is not None:
+        return "broken" if box.last_error else "on"
+    domain = (user.email or "").lower().rsplit("@", 1)[-1]
+    return "off" if domain in config.MAILBOX_DOMAINS else None
+
+
+def account_dict(user: User, claims=None, box: Optional[Mailbox] = None) -> dict:
     """One row of the team list. Never the password hash, and never a token."""
     mine = rep_segments(user)
     patch = rep_regions(user)
@@ -103,6 +114,11 @@ def account_dict(user: User, claims=None) -> dict:
         "can_invite": invites.domain_allowed(user.email),
         "invited_at": user.invited_at.isoformat() if user.invited_at else None,
         "accepted_at": user.accepted_at.isoformat() if user.accepted_at else None,
+        # The address a cold mail leaves from, and whether it still works.
+        # Only the address: the token never leaves the server.
+        "mailbox": mailbox_state(user, box),
+        "mailbox_email": box.email if box else None,
+        "mailbox_problem": box.last_error if box else None,
         # Which of this person's countries somebody else covers too. Two
         # people on one region is not wrong, it just means the industries
         # decide between them, so this is said plainly rather than as a
@@ -129,8 +145,9 @@ def list_users(session: Session = Depends(get_session),
                user: User = Depends(current_user)):
     rows = session.exec(select(User).order_by(User.id)).all()
     claims = _claims(session)
+    boxes = {box.user_id: box for box in session.exec(select(Mailbox)).all()}
     return {
-        "users": [account_dict(row, claims) for row in rows],
+        "users": [account_dict(row, claims, boxes.get(row.id)) for row in rows],
         # Reading the team is for everybody: whose desk an industry sits on is
         # the point of the desk strip. Changing it is not a manager's job but
         # the installation's, which is a different thing and deliberately so.
@@ -206,13 +223,13 @@ def add_user(payload: NewUser, session: Session = Depends(get_session),
     try:
         invites.send(session, user, boss)
     except invites.InviteError as error:
-        return {"user": account_dict(user, _claims(session)),
+        return {"user": account_dict(user, _claims(session), session.get(Mailbox, user.id)),
                 "invited": False, "problem": str(error)}
     user.invited_at = datetime.utcnow()
     session.add(user)
     session.commit()
     session.refresh(user)
-    return {"user": account_dict(user, _claims(session)), "invited": True}
+    return {"user": account_dict(user, _claims(session), session.get(Mailbox, user.id)), "invited": True}
 
 
 @router.post("/users/{user_id}/invite")
@@ -238,7 +255,7 @@ def resend(user_id: int, session: Session = Depends(get_session),
     session.add(user)
     session.commit()
     session.refresh(user)
-    return {"user": account_dict(user, _claims(session)), "invited": True}
+    return {"user": account_dict(user, _claims(session), session.get(Mailbox, user.id)), "invited": True}
 
 
 class EditUser(BaseModel):
@@ -292,7 +309,7 @@ def edit_user(user_id: int, payload: EditUser,
     session.add(user)
     session.commit()
     session.refresh(user)
-    return {"user": account_dict(user, _claims(session))}
+    return {"user": account_dict(user, _claims(session), session.get(Mailbox, user.id))}
 
 
 # ------------------------------------------------------- the public half ---
