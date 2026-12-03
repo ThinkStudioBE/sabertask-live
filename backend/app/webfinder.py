@@ -399,9 +399,9 @@ def headcount_explained(company: dict, client=None,
                         searches: Optional[int] = None) -> dict:
     """The same lookup, with what the model said and why it was or was not
     kept: {"found", "answer", "why"}."""
-    out = {"found": None, "answer": None, "why": ""}
     searches = max(1, int(searches or HEADCOUNT_SEARCHES))
     deep = searches > 1
+    out = {"found": None, "answer": None, "why": "", "searches": searches}
     if client is None:
         if not headcount_enabled():
             out["why"] = "no key, or switched off"
