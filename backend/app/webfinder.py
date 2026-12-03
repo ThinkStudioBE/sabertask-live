@@ -459,7 +459,9 @@ def headcount_explained(company: dict, client=None,
     if isinstance(number, bool) or not isinstance(number, int):
         out["why"] = "no exact figure"
         return out
-    if not 1 <= number <= 20000 or not source.startswith("http") or not quote:
+    # Nought is allowed through here only to be checked against the page: the
+    # accounts write 0,8 FTE for a one-person firm and the model reads it as 0.
+    if not 0 <= number <= 20000 or not source.startswith("http") or not quote:
         out["why"] = "figure without a page or without its words"
         return out
     if any(word in source.lower() for word in BROKERS):
@@ -475,14 +477,47 @@ def headcount_explained(company: dict, client=None,
     reread = False
     if page and len(page) > 500:
         flat = re.sub(r"(?<=\d)[ .,\u00a0\u202f](?=\d{3})", "", page)
-        if not re.search(r"(?<!\d)" + str(number) + r"(?!\d)", flat):
-            out["why"] = "the page answers and the figure is not on it"
-            return out
+        whole = number >= 1 and re.search(
+            r"(?<!\d)" + str(number) + r"(?!\d)", flat)
+        if not whole:
+            # The accounts give an average with a decimal, 172,8 FTE, and the
+            # model rounds it to 173 and quotes its own rounding. What is kept
+            # then is what the page says, cut to the whole people, with the
+            # page's own words as the quote.
+            decimal = _fte_on_page(number, flat)
+            if decimal is None:
+                out["why"] = "the page answers and the figure is not on it"
+                return out
+            number, quote = decimal
         reread = True
+    elif number < 1:
+        out["why"] = "figure without a page or without its words"
+        return out
     out["found"] = {"employees": number, "source": source, "quote": quote[:200],
                     "reread": reread}
     out["why"] = "kept"
     return out
+
+
+# The words a headcount stands beside, in the languages of the markets.
+STAFF_WORDS = (r"(?:FTE|VTE|ETP|full[- ]time|werknemers|medewerkers|employees|"
+               r"travailleurs|ansatte|anställda|beskæftigede|henkilö)")
+
+
+def _fte_on_page(number: int, flat: str) -> Optional[tuple]:
+    """(whole people, the page's words) when the page writes the figure with a
+    decimal, as annual accounts do: 172,8 FTE for an answer of 172 or 173.
+    Below one it is one person. Only right in front of a word for staff, so a
+    turnover or a percentage of the same digits is never taken for a headcount."""
+    for whole in (number, number - 1):
+        if whole < 0:
+            continue
+        match = re.search(r"(?<![\d.,])" + str(whole) + r"[.,]\d(?!\d)"
+                          + r"(?=\s{0,3}" + STAFF_WORDS + ")", flat, re.I)
+        if match:
+            words = flat[max(0, match.start() - 60):match.end() + 60].strip()
+            return max(1, whole), words
+    return None
 
 
 def headcount_note(found: dict) -> str:
