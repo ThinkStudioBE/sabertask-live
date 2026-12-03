@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, hubspot_sync
+from .. import config, hubspot_sync, visibility
 from ..auth import current_user, is_admin
 from ..db import get_session
 from ..models import (Client, Company, Contact, Deal, Lead, MailDraft, Note,
@@ -126,6 +126,9 @@ def list_deals(
 ):
     companies, users, contacts = _lookup(session)
     deals = session.exec(select(Deal)).all()
+    if not visibility.sees_all(user):
+        # A rep's board is their own deals.
+        deals = [deal for deal in deals if deal.owner_id == user.id]
     # Which deals have a cold mail written and still waiting to go out. The mail
     # lives on the deal now, so the board has to be able to say so without
     # anybody opening every card.
@@ -198,8 +201,8 @@ def list_deals(
 def get_deal(deal_id: int, session: Session = Depends(get_session),
              user: User = Depends(current_user)):
     deal = session.get(Deal, deal_id)
-    if deal is None:
-        raise HTTPException(status_code=404, detail="No such deal")
+    if not visibility.own_deal(user, deal):
+        raise visibility.not_yours("deal")
     companies, users, contacts = _lookup(session)
     company = companies.get(deal.company_id)
 
@@ -268,6 +271,8 @@ def create_deal(payload: DealIn, session: Session = Depends(get_session),
     company = None
     if payload.company_id:
         company = session.get(Company, payload.company_id)
+        if company is not None and not visibility.own_company(session, user, company):
+            raise visibility.not_yours("company")
     if company is None:
         name = (payload.company_name or "").strip()
         if not name:
@@ -368,8 +373,8 @@ def delete_deal(deal_id: int, session: Session = Depends(get_session),
     theirs to delete.
     """
     deal = session.get(Deal, deal_id)
-    if deal is None:
-        raise HTTPException(status_code=404, detail="No such deal")
+    if not visibility.own_deal(user, deal):
+        raise visibility.not_yours("deal")
     if not (is_admin(user) or deal.owner_id == user.id):
         raise HTTPException(status_code=403, detail="Only the owner of the deal "
                             "or an admin can delete it.")
@@ -411,8 +416,8 @@ def patch_deal(deal_id: int, payload: DealPatch,
                session: Session = Depends(get_session),
                user: User = Depends(current_user)):
     deal = session.get(Deal, deal_id)
-    if deal is None:
-        raise HTTPException(status_code=404, detail="No such deal")
+    if not visibility.own_deal(user, deal):
+        raise visibility.not_yours("deal")
 
     explicit = payload.dict(exclude_unset=True)
     old_stage = deal.stage
@@ -473,8 +478,8 @@ def add_note(deal_id: int, payload: NoteIn,
              session: Session = Depends(get_session),
              user: User = Depends(current_user)):
     deal = session.get(Deal, deal_id)
-    if deal is None:
-        raise HTTPException(status_code=404, detail="No such deal")
+    if not visibility.own_deal(user, deal):
+        raise visibility.not_yours("deal")
     body = payload.body.strip()
     if not body:
         raise HTTPException(status_code=400, detail="Write something first")

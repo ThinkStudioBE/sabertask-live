@@ -19,7 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import after_push, config, mail_design, mailbox, outreach, settings_store
+from .. import (after_push, config, mail_design, mailbox, outreach, settings_store,
+               visibility)
 from ..auth import current_user
 from ..db import get_session
 from ..models import Company, Contact, Deal, MailDraft, Mailbox, Note, User
@@ -90,7 +91,8 @@ def _row(deal: Deal, company: Company, owner: Optional[User],
 
 def _eligible(session: Session, user: User, mine: bool):
     deals = session.exec(select(Deal).where(Deal.stage.in_(config.MAIL_STAGES))).all()
-    if mine:
+    # A rep writes and sees mail for their own deals only, whatever was asked.
+    if mine or not visibility.sees_all(user):
         deals = [d for d in deals if d.owner_id == user.id]
     companies = {c.id: c for c in session.exec(select(Company)).all()}
     users = {u.id: u for u in session.exec(select(User)).all()}
@@ -164,10 +166,10 @@ def _write_draft(session: Session, deal: Deal, company: Company,
     return draft
 
 
-def _deal_and_company(session: Session, deal_id: int):
+def _deal_and_company(session: Session, deal_id: int, user: User):
     deal = session.get(Deal, deal_id)
-    if deal is None:
-        raise HTTPException(status_code=404, detail="No such deal")
+    if not visibility.own_deal(user, deal):
+        raise visibility.not_yours("deal")
     company = session.get(Company, deal.company_id)
     if company is None:
         raise HTTPException(status_code=404, detail="No such company")
@@ -209,7 +211,7 @@ def one_mail(deal_id: int, session: Session = Depends(get_session),
     mail is fetched with the deal it belongs to. Returns the same row the list
     used to return, with status "none" when nothing has been written yet.
     """
-    deal, company = _deal_and_company(session, deal_id)
+    deal, company = _deal_and_company(session, deal_id, user)
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal_id)).first()
     return _row(deal, company, session.get(User, deal.owner_id) if deal.owner_id else None,
@@ -219,7 +221,7 @@ def one_mail(deal_id: int, session: Session = Depends(get_session),
 @router.post("/mail/{deal_id}/draft")
 def draft_one(deal_id: int, session: Session = Depends(get_session),
               user: User = Depends(current_user)):
-    deal, company = _deal_and_company(session, deal_id)
+    deal, company = _deal_and_company(session, deal_id, user)
     draft = _write_draft(session, deal, company, user, force=True)
     return _row(deal, company, session.get(User, deal.owner_id) if deal.owner_id else None,
                 _contact_for(session, company.id, deal), draft)
@@ -254,7 +256,7 @@ class DraftPatch(BaseModel):
 def edit_draft(deal_id: int, payload: DraftPatch,
                session: Session = Depends(get_session),
                user: User = Depends(current_user)):
-    deal, company = _deal_and_company(session, deal_id)
+    deal, company = _deal_and_company(session, deal_id, user)
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
     if draft is None:
@@ -312,7 +314,7 @@ def _log_sent(session: Session, deal: Deal, draft: MailDraft, user: User,
 def mark_sent(deal_id: int, session: Session = Depends(get_session),
               user: User = Depends(current_user)):
     """The rep sent it from their own mail program; this records it."""
-    deal, company = _deal_and_company(session, deal_id)
+    deal, company = _deal_and_company(session, deal_id, user)
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
     if draft is None or not draft.subject:
@@ -340,7 +342,7 @@ def render_mail(deal_id: int, payload: SendIn,
     """The mail as the prospect will get it, from the text in the editor now
     and signed by whoever is looking: the person who would press Send. For the
     preview, and for the mail program when no mailbox is connected."""
-    deal, company = _deal_and_company(session, deal_id)
+    deal, company = _deal_and_company(session, deal_id, user)
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
     subject = payload.subject if payload.subject is not None else (draft.subject if draft else "")
@@ -366,7 +368,7 @@ def send_mail(deal_id: int, payload: SendIn,
     reads it and decides it can go is the person it comes from. One mail, one
     press, one named recipient; there is no way to send several at once.
     """
-    deal, company = _deal_and_company(session, deal_id)
+    deal, company = _deal_and_company(session, deal_id, user)
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
     if draft is None or not draft.subject:
@@ -433,7 +435,7 @@ def skip(deal_id: int, payload: SkipIn, session: Session = Depends(get_session),
          user: User = Depends(current_user)):
     """Do not write to this one. Kept as a row rather than a deletion, so the
     next bulk draft does not quietly put it back on the list."""
-    deal, company = _deal_and_company(session, deal_id)
+    deal, company = _deal_and_company(session, deal_id, user)
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
     if draft is None:

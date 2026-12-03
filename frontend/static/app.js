@@ -357,12 +357,29 @@ function segProfiles() {
     + '</div>';
 }
 
+/* Whether this person sees the whole floor (a manager or an admin) or only
+   their own patch (a rep). The server decides what is sent; this only keeps
+   filters off a rep's screen that could never show them anything. */
+function seesAll() {
+  var me = state.meta && state.meta.me;
+  return !me || me.sees_all !== false;
+}
+
 function countrySelect() {
+  // A rep picks among their own countries: the strip above already says
+  // which those are, and another country would only filter to nothing.
+  var countries = state.meta.countries;
+  if (!seesAll()) {
+    var own = (state.meta.region_desk || []).map(function (row) { return row.code; });
+    countries = countries.filter(function (row) { return own.indexOf(row.key) >= 0; });
+    if (countries.length < 2) return '';
+  }
   return '<select data-filter="country"><option value="">All countries</option>'
-    + option(state.meta.countries, state.country) + '</select>';
+    + option(countries, state.country) + '</select>';
 }
 
 function ownerSelect() {
+  if (!seesAll()) return '';
   return '<select data-filter="owner"><option value="">All reps</option>'
     + state.meta.team.map(function (user) {
       return '<option value="' + user.id + '"' + (String(state.owner) === String(user.id) ? ' selected' : '')
@@ -391,10 +408,12 @@ function viewToday() {
     + '</div>';
 
   html += '<div class="filterbar">' + segFilter()
-    + '<select data-filter="scope">'
-    + '<option value="mine"' + (state.scope === 'mine' ? ' selected' : '') + '>My desk</option>'
-    + '<option value="team"' + (state.scope === 'team' ? ' selected' : '') + '>Whole team</option>'
-    + '</select>'
+    + (seesAll()
+        ? '<select data-filter="scope">'
+          + '<option value="mine"' + (state.scope === 'mine' ? ' selected' : '') + '>My desk</option>'
+          + '<option value="team"' + (state.scope === 'team' ? ' selected' : '') + '>Whole team</option>'
+          + '</select>'
+        : '')
     + '<button class="btn sm" data-act="new-task">+ Task</button></div>';
 
   html += '<div class="view">';
@@ -1017,6 +1036,12 @@ function viewLeads() {
       + esc((r.criteria.segments || []).join(', ')) + ' in '
       + esc((r.criteria.cities || []).join(', '))
       + (r.already_known ? ' &middot; ' + num(r.already_known) + ' already known' : '')
+      // A rep sees their own patch. What the search found elsewhere is on the
+      // list of whoever covers it, and said so rather than quietly missing.
+      + (r.elsewhere
+          ? ' &middot; ' + num(r.elsewhere) + ' outside your regions, on the list of '
+            + 'whoever covers them'
+          : '')
       + (r.criteria.sites_from_email
           ? ' &middot; ' + num(r.criteria.sites_from_email)
             + ' website found behind their mail address'
@@ -1120,7 +1145,10 @@ function viewLeads() {
   if (!data.rows.length) {
     return html + '<div class="empty">'
       + (state.leadStatus === 'new'
-          ? (state.leadCountry || state.leadSize || state.leadContact || state.leadQ
+          ? (data.no_region
+              ? 'No region is assigned to you yet, so no lead is yours. '
+                + 'Ask a manager to give you a country.'
+              : state.leadCountry || state.leadSize || state.leadContact || state.leadQ
               ? 'No lead matches these filters. Clear one and look again.'
               : 'Nothing waiting. Describe what you are after and search.')
           : 'Nothing here yet.') + '</div>'

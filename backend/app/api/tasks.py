@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, setup_tasks
+from .. import config, setup_tasks, visibility
 from ..auth import current_user
 from ..db import get_session
 from ..models import Company, Deal, Task, User
@@ -85,7 +85,8 @@ def today(scope: str = "mine", segment: str = "",
             "done": False,
         })
 
-    if scope == "mine":
+    # A rep's day is their own; "everybody" is for whoever runs the floor.
+    if scope == "mine" or not visibility.sees_all(user):
         items = [i for i in items if i["owner"] and i["owner"]["id"] == user.id]
     if segments:
         items = [i for i in items if i.get("segment") in segments]
@@ -142,6 +143,9 @@ def create_task(payload: TaskIn, session: Session = Depends(get_session),
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="A title is required")
+    if payload.deal_id and not visibility.own_deal(
+            user, session.get(Deal, payload.deal_id)):
+        raise visibility.not_yours("deal")
     task = Task(**payload.dict())
     task.title = title
     if task.owner_id is None:
@@ -169,7 +173,7 @@ def complete_item(item_id: str, payload: CompleteIn,
                   user: User = Depends(current_user)):
     if item_id.startswith("task-"):
         task = session.get(Task, int(item_id[5:]))
-        if task is None:
+        if task is None or not (visibility.sees_all(user) or task.owner_id == user.id):
             raise HTTPException(status_code=404, detail="No such task")
         task.done = True
         task.done_at = datetime.utcnow()
@@ -188,8 +192,8 @@ def complete_item(item_id: str, payload: CompleteIn,
 
     if item_id.startswith("deal-"):
         deal = session.get(Deal, int(item_id[5:]))
-        if deal is None:
-            raise HTTPException(status_code=404, detail="No such deal")
+        if not visibility.own_deal(user, deal):
+            raise visibility.not_yours("deal")
         if payload.log_note:
             from ..models import Note
             session.add(Note(deal_id=deal.id, user_id=user.id, kind="note",

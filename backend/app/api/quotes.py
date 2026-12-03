@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config
+from .. import config, visibility
 from ..auth import current_user
 from ..db import get_session
 from ..models import Company, Contact, Deal, Quote, User
@@ -43,8 +43,8 @@ def create_quote(deal_id: int, payload: QuoteIn,
                  session: Session = Depends(get_session),
                  user: User = Depends(current_user)):
     deal = session.get(Deal, deal_id)
-    if deal is None:
-        raise HTTPException(status_code=404, detail="No such deal")
+    if not visibility.own_deal(user, deal):
+        raise visibility.not_yours("deal")
     company = session.get(Company, deal.company_id)
     contact = session.get(Contact, deal.primary_contact_id) if deal.primary_contact_id else None
 
@@ -88,7 +88,7 @@ def patch_quote(quote_id: int, payload: QuotePatch,
                 session: Session = Depends(get_session),
                 user: User = Depends(current_user)):
     quote = session.get(Quote, quote_id)
-    if quote is None:
+    if quote is None or not visibility.own_deal(user, session.get(Deal, quote.deal_id)):
         raise HTTPException(status_code=404, detail="No such quote")
     if payload.status not in {"draft", "sent", "accepted", "declined"}:
         raise HTTPException(status_code=400, detail="Unknown status")
@@ -111,10 +111,11 @@ def _esc(text) -> str:
 
 
 @router.get("/quote/{number}", response_class=HTMLResponse)
-def quote_page(number: str, session: Session = Depends(get_session)):
+def quote_page(number: str, session: Session = Depends(get_session),
+               user: User = Depends(current_user)):
     """Self-contained A4 page. Print to PDF: no PDF dependency anywhere."""
     quote = session.exec(select(Quote).where(Quote.number == number)).first()
-    if quote is None:
+    if quote is None or not visibility.own_deal(user, session.get(Deal, quote.deal_id)):
         raise HTTPException(status_code=404, detail="No such quote")
 
     lines = []

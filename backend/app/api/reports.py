@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
-from .. import config, settings_store
+from .. import config, settings_store, visibility
 from ..auth import current_user
 from ..db import get_session
 from ..models import Client, Company, Deal, StageEvent, User
@@ -23,6 +23,14 @@ def reports(session: Session = Depends(get_session), user: User = Depends(curren
              if config.on_the_floor(u)]
     events = session.exec(select(StageEvent)).all()
     clients = session.exec(select(Client)).all()
+    if not visibility.sees_all(user):
+        # A rep's report is their own numbers: their deals, their clients,
+        # and only their own row where the floor is split per person.
+        deals = [d for d in deals if d.owner_id == user.id]
+        mine = {d.id for d in deals}
+        events = [e for e in events if e.deal_id in mine]
+        clients = [c for c in clients if c.owner_id == user.id]
+        users = [u for u in users if u.id == user.id]
 
     open_deals = [d for d in deals if d.stage not in {"won", "lost"}]
     won = [d for d in deals if d.stage == "won"]

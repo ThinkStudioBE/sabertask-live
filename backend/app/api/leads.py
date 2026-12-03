@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import after_push, config, settings_store, webfinder
+from .. import after_push, config, settings_store, visibility, webfinder
 from ..auth import current_user
 from ..db import get_session
 from .. import hubspot_sync
@@ -106,12 +106,14 @@ def run_search(payload: BriefIn, session: Session = Depends(get_session),
     session.refresh(record)
 
     landed = 0
+    scope = visibility.lead_scope(session, user)
+    yours = 0
     for row in rows:
         if row["osm_id"] in seen:
             continue
         seen.add(row["osm_id"])
         landed += 1
-        session.add(Lead(
+        lead = Lead(
             osm_id=row["osm_id"], name=row["name"], segment=row["segment"],
             country=row["country"], city=row["city"], street=row["street"],
             website=row["website"], phone=row["phone"], email=row["email"],
@@ -121,14 +123,22 @@ def run_search(payload: BriefIn, session: Session = Depends(get_session),
             contact_role=row.get("contact_role"),
             contact_email=row.get("contact_email"),
             contact_source=row.get("contact_source"),
-        ))
+        )
+        session.add(lead)
+        if visibility.lead_in_scope(scope, lead):
+            yours += 1
     record.kept = landed
     session.commit()
 
     return {
         "search_id": record.id,
         "found": from_map,
-        "shown": landed,
+        # What lands on this person's own list. A rep who searches outside
+        # their regions still finds companies for the team, but only sees
+        # their own, so the count says both rather than promising rows that
+        # are not on their screen.
+        "shown": yours,
+        "elsewhere": landed - yours,
         "already_known": max(0, from_map - len(fresh)),
         "limit": config.LEAD_CAP_PER_COUNTRY,
         "cap_per_country": config.LEAD_CAP_PER_COUNTRY,
@@ -171,10 +181,26 @@ def list_searches(session: Session = Depends(get_session),
     # every visit to the Leads screen, and reading the whole list for a count
     # was eight thousand rows to answer a question about a dozen.
     added = {}
-    for search_id in session.exec(
-            select(Lead.search_id).where(Lead.status == "added")).all():
-        if search_id:
-            added[search_id] = added.get(search_id, 0) + 1
+    scope = visibility.lead_scope(session, user)
+    if scope is None:
+        for search_id in session.exec(
+                select(Lead.search_id).where(Lead.status == "added")).all():
+            if search_id:
+                added[search_id] = added.get(search_id, 0) + 1
+    else:
+        # A rep sees a search for what it found on their own patch: the
+        # count of their leads in it, and no search that found them nothing.
+        kept = {}
+        for search_id, country, segment, status in session.exec(
+                select(Lead.search_id, Lead.country, Lead.segment, Lead.status)
+                .where(Lead.search_id != None)).all():  # noqa: E711
+            if not visibility.in_scope(scope, country, segment):
+                continue
+            kept[search_id] = kept.get(search_id, 0) + 1
+            if status == "added":
+                added[search_id] = added.get(search_id, 0) + 1
+        records = [r for r in records if kept.get(r.id)]
+    shown = kept if scope is not None else {}
 
     rows = []
     for record in sorted(records, key=lambda r: r.created_at, reverse=True)[:12]:
@@ -188,7 +214,7 @@ def list_searches(session: Session = Depends(get_session),
                           "short": config.SEGMENT_SHORT.get(k, k),
                           "color": config.SEGMENT_COLOR.get(k, "#94a3b8")}
                          for k in keys],
-            "kept": record.kept,
+            "kept": shown.get(record.id, record.kept),
             "added": added.get(record.id, 0),
             "by": owner.name.split(" ")[0] if owner else None,
             "when": record.created_at.isoformat(),
@@ -260,7 +286,12 @@ def list_leads(status: str = "new", segment: str = "", search_id: Optional[int] 
                country: str = "", size: str = "", contact: str = "", q: str = "",
                session: Session = Depends(get_session),
                user: User = Depends(current_user)):
+    scope = visibility.lead_scope(session, user)
     leads = session.exec(select(Lead)).all()
+    if scope is not None:
+        # A rep's list is the leads that would land on their desk, and the
+        # tallies above it count those, not the floor's.
+        leads = [lead for lead in leads if visibility.lead_in_scope(scope, lead)]
     segments = {s for s in segment.split(",") if s}
     countries = {c.strip().upper() for c in country.split(",") if c.strip()}
     needle = q.strip().lower()
@@ -305,6 +336,10 @@ def list_leads(status: str = "new", segment: str = "", search_id: Optional[int] 
                        "count": offer[code]}
                       for code in sorted(offer, key=lambda c: -offer[c])],
         "size_bands": config.LEAD_SIZE_BANDS,
+        # A rep sees their own patch only. Said, so an empty list on a rep
+        # with no region reads as that and not as an empty database.
+        "own_only": scope is not None,
+        "no_region": scope is not None and not scope,
         # How many of the rows on screen actually carry a headcount. Without
         # this the size filter looks broken rather than unfed: most sources
         # publish no size at all, and a rep should be able to see that before
@@ -328,7 +363,8 @@ def add_to_pipeline(lead_id: int, session: Session = Depends(get_session),
     for writing them in bulk when somebody wants that.
     """
     lead = session.get(Lead, lead_id)
-    if lead is None:
+    if lead is None or not visibility.lead_in_scope(
+            visibility.lead_scope(session, user), lead):
         raise HTTPException(status_code=404, detail="No such lead")
     if lead.status == "added":
         raise HTTPException(status_code=400, detail="Already in the pipeline")
@@ -502,6 +538,9 @@ def add_all(payload: AddAllIn, session: Session = Depends(get_session),
     countries = {c.strip().upper() for c in payload.country.split(",") if c.strip()}
     needle = payload.q.strip().lower()
     leads = session.exec(select(Lead).where(Lead.status == "new")).all()
+    scope = visibility.lead_scope(session, user)
+    if scope is not None:
+        leads = [lead for lead in leads if visibility.lead_in_scope(scope, lead)]
 
     owners = {}
     added = 0
@@ -529,7 +568,8 @@ def add_all(payload: AddAllIn, session: Session = Depends(get_session),
 def dismiss(lead_id: int, session: Session = Depends(get_session),
             user: User = Depends(current_user)):
     lead = session.get(Lead, lead_id)
-    if lead is None:
+    if lead is None or not visibility.lead_in_scope(
+            visibility.lead_scope(session, user), lead):
         raise HTTPException(status_code=404, detail="No such lead")
     lead.status = "dismissed"
     session.commit()

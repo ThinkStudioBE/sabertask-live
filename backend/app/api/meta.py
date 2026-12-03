@@ -3,11 +3,11 @@
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
-from .. import config, settings_store, hubspot, mailbox
+from .. import config, settings_store, hubspot, mailbox, visibility
 from ..auth import current_user, is_admin
 from ..db import get_session
 from ..models import User
-from ..routing import region_desk, segment_desk
+from ..routing import region_desk, rep_regions, segment_desk
 from ..serializers import user_dict
 
 router = APIRouter(prefix="/api", tags=["meta"])
@@ -49,7 +49,8 @@ def meta(session: Session = Depends(get_session), user: User = Depends(current_u
         # Who is reading this, plus whether they hold the keys to the
         # installation. A manager sees the whole floor; an admin decides what
         # there is to see, and only the screens that change things ask.
-        "me": dict(user_dict(user), is_admin=is_admin(user)),
+        "me": dict(user_dict(user), is_admin=is_admin(user),
+                   sees_all=visibility.sees_all(user)),
         # Whether this user can send from their own mailbox, and as whom. The
         # mail tab reads it to decide which button to show.
         "mailbox": dict(mailbox.status(session, user), can_setup=is_admin(user)),
@@ -69,7 +70,11 @@ def meta(session: Session = Depends(get_session), user: User = Depends(current_u
         "segment_desk": segment_desk(session),
         # Whose patch each country is. The chrome shows this rather than
         # the industry desks, because the floor is cut by region.
-        "region_desk": region_desk(session),
+        # A rep's strip is their own countries: a pill for somebody else's
+        # region would only filter their screen down to nothing.
+        "region_desk": [row for row in region_desk(session)
+                        if visibility.sees_all(user)
+                        or row["code"] in rep_regions(user)],
         "countries": settings_store.countries(),
         "size_bands": config.SIZE_BANDS,
         "channels": config.CHANNELS,

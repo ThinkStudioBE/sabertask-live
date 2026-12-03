@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, contact_finder
+from .. import config, contact_finder, visibility
 from ..auth import current_user
 from ..db import get_session
 from ..models import Client, Company, Contact, Deal, User
@@ -68,8 +68,13 @@ def list_companies(segment: str = "", country: str = "", owner_id: Optional[int]
     countries = {c for c in country.split(",") if c}
     needle = q.strip().lower()
 
+    # A rep's list is the companies on their desk or with a deal of theirs.
+    mine = visibility.own_company_ids(session, user)
+
     rows = []
     for company in companies:
+        if mine is not None and company.id not in mine:
+            continue
         if segments and company.segment not in segments:
             continue
         if countries and company.country not in countries:
@@ -117,15 +122,16 @@ def list_companies(segment: str = "", country: str = "", owner_id: Optional[int]
 def get_company(company_id: int, session: Session = Depends(get_session),
                 user: User = Depends(current_user)):
     company = session.get(Company, company_id)
-    if company is None:
-        raise HTTPException(status_code=404, detail="No such company")
+    if not visibility.own_company(session, user, company):
+        raise visibility.not_yours("company")
     users = {u.id: u for u in session.exec(select(User)).all()}
     deals = session.exec(select(Deal).where(Deal.company_id == company_id)).all()
     contacts = session.exec(select(Contact).where(Contact.company_id == company_id)).all()
     client = session.exec(select(Client).where(Client.company_id == company_id)).first()
     return {
         "company": company_dict(company, users.get(company.owner_id)),
-        "deals": [deal_dict(d, company, users.get(d.owner_id)) for d in deals],
+        "deals": [deal_dict(d, company, users.get(d.owner_id)) for d in deals
+                  if visibility.own_deal(user, d)],
         "contacts": [contact_dict(c) for c in contacts],
         "client_id": client.id if client else None,
     }
@@ -188,8 +194,8 @@ def patch_company(company_id: int, payload: CompanyPatch,
                   session: Session = Depends(get_session),
                   user: User = Depends(current_user)):
     company = session.get(Company, company_id)
-    if company is None:
-        raise HTTPException(status_code=404, detail="No such company")
+    if not visibility.own_company(session, user, company):
+        raise visibility.not_yours("company")
     explicit = payload.dict(exclude_unset=True)
     reroute = explicit.pop("reroute", False)
     for field, value in explicit.items():
@@ -241,8 +247,8 @@ def find_contact(company_id: int, session: Session = Depends(get_session),
     rep spends those seconds on the one company they care about.
     """
     company = session.get(Company, company_id)
-    if company is None:
-        raise HTTPException(status_code=404, detail="No such company")
+    if not visibility.own_company(session, user, company):
+        raise visibility.not_yours("company")
     known = session.exec(
         select(Contact).where(Contact.company_id == company_id)).all()
     had = {(c.email or "").lower() for c in known if c.email}
@@ -325,8 +331,8 @@ def add_contact(company_id: int, payload: ContactIn,
                 session: Session = Depends(get_session),
                 user: User = Depends(current_user)):
     company = session.get(Company, company_id)
-    if company is None:
-        raise HTTPException(status_code=404, detail="No such company")
+    if not visibility.own_company(session, user, company):
+        raise visibility.not_yours("company")
     if payload.is_primary:
         for other in session.exec(select(Contact).where(Contact.company_id == company_id)).all():
             other.is_primary = False

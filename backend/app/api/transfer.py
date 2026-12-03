@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, settings_store
+from .. import config, settings_store, visibility
 from ..leadfinder import site_url
 from ..auth import current_user
 from ..db import get_session
@@ -328,6 +328,9 @@ def export_contacts(scope: str = "all", segment: str = "",
             status_code=403,
             detail="Exporting the list is off during the trial.")
     companies = {c.id: c for c in session.exec(select(Company)).all()}
+    mine = visibility.own_company_ids(session, user)
+    if mine is not None:
+        companies = {key: c for key, c in companies.items() if key in mine}
     users = {u.id: u for u in session.exec(select(User)).all()}
     clients = {c.company_id: c for c in session.exec(select(Client)).all()}
     deals = session.exec(select(Deal)).all()

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config
+from .. import config, visibility
 from ..auth import current_user
 from ..db import get_session
 from ..models import Client, Company, Meeting, User
@@ -57,6 +57,8 @@ def list_clients(status: str = "active", segment: str = "",
     companies = {c.id: c for c in session.exec(select(Company)).all()}
     users = {u.id: u for u in session.exec(select(User)).all()}
     clients = session.exec(select(Client)).all()
+    if not visibility.sees_all(user):
+        clients = [client for client in clients if client.owner_id == user.id]
     segments = {s for s in segment.split(",") if s}
 
     rows = []
@@ -106,8 +108,8 @@ def list_clients(status: str = "active", segment: str = "",
 def get_client(client_id: int, session: Session = Depends(get_session),
                user: User = Depends(current_user)):
     client = session.get(Client, client_id)
-    if client is None:
-        raise HTTPException(status_code=404, detail="No such client")
+    if not visibility.own_client(user, client):
+        raise visibility.not_yours("client")
     company = session.get(Company, client.company_id)
     users = {u.id: u for u in session.exec(select(User)).all()}
     meetings = session.exec(
@@ -132,8 +134,8 @@ def log_meeting(client_id: int, payload: MeetingIn,
                 session: Session = Depends(get_session),
                 user: User = Depends(current_user)):
     client = session.get(Client, client_id)
-    if client is None:
-        raise HTTPException(status_code=404, detail="No such client")
+    if not visibility.own_client(user, client):
+        raise visibility.not_yours("client")
     meeting = roll_meeting(
         session, client, payload.held_on or date.today(), user.id,
         summary=payload.summary, actions=payload.actions, health=payload.health,
@@ -158,8 +160,8 @@ def patch_client(client_id: int, payload: ClientPatch,
                  session: Session = Depends(get_session),
                  user: User = Depends(current_user)):
     client = session.get(Client, client_id)
-    if client is None:
-        raise HTTPException(status_code=404, detail="No such client")
+    if not visibility.own_client(user, client):
+        raise visibility.not_yours("client")
     explicit = payload.dict(exclude_unset=True)
     for field, value in explicit.items():
         setattr(client, field, value)
