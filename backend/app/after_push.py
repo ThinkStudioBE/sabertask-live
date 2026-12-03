@@ -62,7 +62,9 @@ def _work(deal_id: int, user_id: int, fit: Optional[int], street: Optional[str],
             name = company.name
 
             def count():
-                found = webfinder.count_company(session, company, street, osm_id)
+                found = webfinder.count_company(
+                    session, company, street, osm_id,
+                    searches=webfinder.HEADCOUNT_DEEP_SEARCHES)
                 if found:
                     for lead in session.exec(
                             select(Lead).where(Lead.company_id == company.id)).all():

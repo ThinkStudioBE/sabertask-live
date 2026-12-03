@@ -285,12 +285,9 @@ def _ask(client, model: str, lead: dict, deep: int = 0) -> dict:
 # How many people a company employs, looked up when it enters the pipeline.
 # Without it every deal starts on the same starter figure, and a forecast made
 # of the same guess repeated is not a forecast.
-STAFF_SYSTEM = (
-    "You look up how many people one company employs. Search the web for "
-    "the company's name and town together with the words for number of "
-    "employees in the language of its country (antal anställda, antall "
-    "ansatte, antal ansatte, henkilöstö, aantal medewerkers, number of "
-    "employees), then answer with one JSON object and nothing else:\n"
+# What every headcount answer looks like, one search or several.
+_STAFF_ANSWER = (
+    "Then answer with one JSON object and nothing else:\n"
     '{"employees": 22, "source": "https://...", "quote": "..."}\n'
     "employees: an exact figure for this company itself, taken from a "
     "business register, its annual accounts or its own website. null when "
@@ -303,6 +300,54 @@ STAFF_SYSTEM = (
     "the same name in another town or country is a different company: "
     "answer null rather than using its figure."
 )
+STAFF_SYSTEM = (
+    "You look up how many people one company employs. Search the web for "
+    "the company's name and town together with the words for number of "
+    "employees in the language of its country (antal anställda, antall "
+    "ansatte, antal ansatte, henkilöstö, aantal medewerkers, number of "
+    "employees). " + _STAFF_ANSWER
+)
+# The deeper look a single push gets. A rep who picked this one lead wants its
+# seats counted, and one search found a figure for about one company in nine:
+# the figure is usually there, on a register site the first search did not
+# reach. So the model gets several searches and is told where each country
+# writes its headcounts down, starting from the registration number.
+STAFF_DEEP_SYSTEM = (
+    "You look up how many people one company employs, in depth. You may "
+    "search up to {searches} times; stop as soon as you have the figure. "
+    "When a registration number is given, search for it first: register "
+    "sites list the company under it, and a namesake never has the same "
+    "number. Then search for the name and town together with the words for "
+    "number of employees in the language of its country (antal anställda, "
+    "antall ansatte, antal ansatte, henkilöstö, aantal medewerkers, nombre "
+    "de travailleurs, number of employees). Where this country writes it "
+    "down: {where}. A directory that copies the figure from the register or "
+    "from the annual accounts counts as the register. When the accounts give "
+    "an average in full-time equivalents such as 12,4, answer the whole "
+    "number in front of the decimal sign. "
+)
+STAFF_WHERE = {
+    "BE": "companyweb.be and trends.be, which copy the annual accounts filed "
+          "at the National Bank (the social balance sheet: gemiddeld aantal "
+          "werknemers, nombre moyen de travailleurs); search them with the "
+          "enterprise number",
+    "NL": "the company's own website (over ons, ons team, vacatures) and Dutch "
+          "company directories that quote the trade register (werkzame "
+          "personen)",
+    "DK": "proff.dk and the annual report (gennemsnitligt antal "
+          "beskæftigede, antal ansatte)",
+    "NO": "proff.no, purehelp.no and the Enhetsregisteret at brreg.no "
+          "(antall ansatte)",
+    "SE": "allabolag.se, proff.se and ratsit.se (antal anställda)",
+    "FI": "finder.fi, asiakastieto.fi, kauppalehti.fi and yritystele.fi "
+          "(henkilöstö, henkilökunta)",
+    "US": "the company's own website (about us, our team, careers), local "
+          "news and press releases about the company",
+    "CA": "the company's own website (about us, our team, careers), local "
+          "news and press releases about the company",
+}
+STAFF_WHERE_ELSEWHERE = ("the company's own website and the business "
+                         "register of its country")
 # Sites that sell modelled figures. Their number looks exact and is a guess.
 BROKERS = (
     "zoominfo.", "rocketreach.", "owler.", "apollo.io", "lusha.",
@@ -314,6 +359,9 @@ BROKERS = (
 )
 HEADCOUNT_MODEL = os.getenv("HEADCOUNT_MODEL", DEFAULT_MODEL)
 HEADCOUNT_SEARCHES = int(os.getenv("HEADCOUNT_SEARCHES", "1"))
+# A single push looks deeper than a bulk one: forty leads at four searches each
+# is money nobody asked to spend, one lead a rep chose is not.
+HEADCOUNT_DEEP_SEARCHES = int(os.getenv("HEADCOUNT_DEEP_SEARCHES", "4"))
 
 
 def headcount_enabled() -> bool:
@@ -335,21 +383,25 @@ def _page_text(url: str) -> Optional[str]:
     return re.sub(r"\s+", " ", text)
 
 
-def headcount(company: dict, client=None) -> Optional[dict]:
+def headcount(company: dict, client=None,
+              searches: Optional[int] = None) -> Optional[dict]:
     """{"employees", "source", "quote", "reread"} or None. Never raises.
 
-    One search, about a cent. The figure is kept only when it is exact, comes
+    One search, about a cent, unless `searches` allows more. The figure is kept only when it is exact, comes
     with the page it stands on and the words around it, and that page is not
     a data broker's. The page is then read back: if it answers and the figure
     is nowhere on it, the figure is dropped.
     """
-    return headcount_explained(company, client)["found"]
+    return headcount_explained(company, client, searches)["found"]
 
 
-def headcount_explained(company: dict, client=None) -> dict:
+def headcount_explained(company: dict, client=None,
+                        searches: Optional[int] = None) -> dict:
     """The same lookup, with what the model said and why it was or was not
     kept: {"found", "answer", "why"}."""
     out = {"found": None, "answer": None, "why": ""}
+    searches = max(1, int(searches or HEADCOUNT_SEARCHES))
+    deep = searches > 1
     if client is None:
         if not headcount_enabled():
             out["why"] = "no key, or switched off"
@@ -358,7 +410,7 @@ def headcount_explained(company: dict, client=None) -> dict:
             import anthropic
             client = anthropic.Anthropic(
                 api_key=os.getenv("ANTHROPIC_API_KEY").strip(),
-                max_retries=1, timeout=40.0)
+                max_retries=1, timeout=120.0 if deep else 40.0)
         except Exception as error:       # noqa: BLE001
             out["why"] = type(error).__name__
             return out
@@ -369,14 +421,20 @@ def headcount_explained(company: dict, client=None) -> dict:
             "website": company.get("website"),
             "osm_id": company.get("osm_id") or ""}
     tool = {"type": "web_search_20250305", "name": "web_search",
-            "max_uses": HEADCOUNT_SEARCHES}
+            "max_uses": searches}
     if lead["country"] and re.fullmatch(r"[A-Z]{2}", lead["country"]):
         tool["user_location"] = {"type": "approximate", "country": lead["country"]}
     try:
         facts = _facts(lead).replace(" (find the contact address)", "")
+        system = STAFF_SYSTEM
+        if deep:
+            where = STAFF_WHERE.get(lead["country"] or "", STAFF_WHERE_ELSEWHERE)
+            system = (STAFF_DEEP_SYSTEM.format(searches=searches, where=where)
+                      + _STAFF_ANSWER)
         response = client.messages.create(
-            model=HEADCOUNT_MODEL, max_tokens=1200, system=STAFF_SYSTEM,
-            tools=[tool], messages=[{"role": "user", "content": facts}])
+            model=HEADCOUNT_MODEL, max_tokens=2000 if deep else 1200,
+            system=system, tools=[tool],
+            messages=[{"role": "user", "content": facts}])
         text = "".join(block.text for block in response.content
                        if getattr(block, "type", "") == "text")
         # The last object in the answer: the model sometimes thinks aloud
@@ -454,7 +512,8 @@ def recount_seats(session: Session, company) -> int:
 
 
 def count_company(session: Session, company, street: Optional[str] = None,
-                  osm_id: Optional[str] = None) -> Optional[dict]:
+                  osm_id: Optional[str] = None,
+                  searches: Optional[int] = None) -> Optional[dict]:
     """Looks the headcount up, writes it on the company with where it came
     from, and recounts the open deals. Returns what was found, or None."""
     if company.field_staff or company.segment in config.SEAT_SEGMENTS_WITHOUT_CREW:
@@ -462,7 +521,7 @@ def count_company(session: Session, company, street: Optional[str] = None,
     found = headcount({"name": company.name, "city": company.city,
                        "country": company.country, "segment": company.segment,
                        "website": company.website, "street": street,
-                       "osm_id": osm_id})
+                       "osm_id": osm_id}, searches=searches)
     if not found:
         return None
     company.field_staff = found["employees"]
@@ -509,8 +568,10 @@ def _pipeline_pass() -> None:
         return
     # A dry run on named companies: looks them up and writes down the answer,
     # touching no record. For checking the lookup where the key is.
+    searches = int(order.get("searches") or HEADCOUNT_SEARCHES)
     if order.get("probe"):
-        tried = [dict(headcount_explained(company), company=company.get("name"))
+        tried = [dict(headcount_explained(company, searches=searches),
+                      company=company.get("name"))
                  for company in order["probe"][:10] if isinstance(company, dict)]
         _write(PIPELINE_KEY, {"state": "probed", "results": tried})
         return
@@ -527,7 +588,7 @@ def _pipeline_pass() -> None:
                 continue
             name = company.name
             try:
-                found = count_company(session, company)
+                found = count_company(session, company, searches=searches)
             except Exception as error:      # noqa: BLE001
                 found = {"error": type(error).__name__ + ": " + str(error)[:120]}
             results.append({"company": name, "found": found})
