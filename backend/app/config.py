@@ -700,6 +700,10 @@ INVITE_DOMAINS = [d.strip().lower().lstrip("@")
 # also dies the moment it is used, because the signature covers the password
 # hash it is about to replace.
 INVITE_MAX_AGE = 7 * 24 * 3600
+# A link asked for from the sign-in page, by whoever typed the address. Short,
+# because nobody waits a week to sign in again, and a reset link that sits in a
+# mailbox for days is a way in for whoever reads that mailbox next.
+RESET_MAX_AGE = 3600
 
 # ------------------------------------------------------------ own mailbox ---
 # A cold mail leaves from the mailbox of whoever pressed Send. Each user

@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/sabertask.css?v=66">
+<link rel="stylesheet" href="/sabertask.css?v=67">
 </head>
 <body>
 <div class="login-page">
@@ -28,6 +28,7 @@
     </div>
     <button class="btn primary" style="width:100%" type="submit">Sign in</button>
     <div class="err" id="err"></div>
+    <p class="forgot"><a href="#" id="forgot-open">Forgot your password?</a></p>
     <!--local-only-->
     <div class="demo-hint">
       Accounts, password <b>{{APP_PASSWORD}}</b><br>
@@ -39,6 +40,29 @@
       pipeline starts empty and fills up as you search.</p>
     </div>
     <!--/local-only-->
+  </form>
+
+  <form class="login-card" id="forgot" hidden>
+    <img class="wordmark" src="/assets/sabertask-logo.png"
+         alt="Sabertask" width="1317" height="313">
+    <p class="tag">A new password</p>
+    <div id="forgot-ask">
+      <div class="field">
+        <label for="forgot-email">Your work email</label>
+        <input id="forgot-email" type="email" autocomplete="username" required>
+      </div>
+      <button class="btn primary" style="width:100%" type="submit">Mail me a link</button>
+      <div class="err" id="forgot-err"></div>
+    </div>
+    <div class="demo-hint" id="forgot-done" hidden
+         style="margin-top:0;border-top:0;padding-top:0">
+      <b>Check your mailbox.</b>
+      <p style="margin:10px 0 0">If <span id="forgot-to"></span> has an account
+      here, a link to choose a new password is on its way. It works once and
+      runs out after an hour. Nothing there in a few minutes? Look in spam,
+      or ask a manager to send you a new link from Settings, Team.</p>
+    </div>
+    <p class="forgot"><a href="#" id="forgot-back">Back to sign in</a></p>
   </form>
 </div>
 <script>
@@ -57,6 +81,54 @@ document.getElementById('form').addEventListener('submit', async function (event
   if (res.ok) { window.location.href = '/'; return; }
   var data = await res.json().catch(function () { return {}; });
   err.textContent = data.detail || 'Could not sign in';
+});
+
+/* Forgot your password: the same card swapped for one that asks for the
+   address. The answer never says whether the address has an account. */
+var signIn = document.getElementById('form');
+var forgot = document.getElementById('forgot');
+function showForgot(on) {
+  signIn.hidden = on;
+  forgot.hidden = !on;
+  if (on) {
+    document.getElementById('forgot-ask').hidden = false;
+    document.getElementById('forgot-done').hidden = true;
+    document.getElementById('forgot-err').textContent = '';
+    var typed = document.getElementById('email').value;
+    var field = document.getElementById('forgot-email');
+    if (typed && !field.value) field.value = typed;
+    field.focus();
+  }
+}
+document.getElementById('forgot-open').addEventListener('click', function (event) {
+  event.preventDefault(); showForgot(true);
+});
+document.getElementById('forgot-back').addEventListener('click', function (event) {
+  event.preventDefault(); showForgot(false);
+});
+forgot.addEventListener('submit', async function (event) {
+  event.preventDefault();
+  var err = document.getElementById('forgot-err');
+  var email = document.getElementById('forgot-email').value.trim();
+  err.textContent = '';
+  try {
+    var res = await fetch('/api/password/forgot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email })
+    });
+    if (!res.ok) {
+      var data = await res.json().catch(function () { return {}; });
+      err.textContent = data.detail || 'That did not work. Try again in a minute.';
+      return;
+    }
+  } catch (e) {
+    err.textContent = 'Could not reach the server.';
+    return;
+  }
+  document.getElementById('forgot-to').textContent = email;
+  document.getElementById('forgot-ask').hidden = true;
+  document.getElementById('forgot-done').hidden = false;
 });
 </script>
 </body>

@@ -12,6 +12,8 @@ rules that decide whether that invitation can go out live in `invites.py`.
 """
 
 import os
+import threading
+import time
 from datetime import datetime
 from typing import List, Optional
 
@@ -21,7 +23,7 @@ from sqlmodel import Session, select
 
 from .. import config, invites, mailer, settings_store
 from ..auth import current_admin, current_user, hash_password, is_admin
-from ..db import get_session
+from ..db import engine, get_session
 from ..models import Mailbox, User
 from ..routing import rep_regions, rep_segments
 
@@ -324,11 +326,11 @@ def check_invite(token: str = "", session: Session = Depends(get_session)):
     """What the invitation page asks before it draws a form: is this link still
     good, and whose is it. Deliberately says nothing about an account unless
     the signature checks out."""
-    user = invites.read_token(session, token)
+    user, kind = invites.read_link(session, token)
     if user is None:
         return {"ok": False}
     return {"ok": True, "name": user.name, "email": user.email,
-            "min_password": MIN_PASSWORD}
+            "min_password": MIN_PASSWORD, "reset": kind == "reset"}
 
 
 @router.post("/invite/accept")
@@ -338,7 +340,7 @@ def accept_invite(payload: Accept, session: Session = Depends(get_session)):
         raise HTTPException(
             status_code=400,
             detail="This link is not valid any more. It works once and runs "
-                   "out after seven days, so ask for a new one.")
+                   "out, so ask for a new one on the sign-in page.")
     password = payload.password or ""
     if len(password) < MIN_PASSWORD:
         raise HTTPException(
@@ -351,3 +353,54 @@ def accept_invite(payload: Accept, session: Session = Depends(get_session)):
     # Every other link signed against the old hash is dead from here, this
     # one included.
     return {"ok": True, "email": user.email}
+
+
+class Forgot(BaseModel):
+    email: str = ""
+
+
+# One reset mail per account per few minutes, kept in memory: a restart forgets
+# it, which costs at most one extra mail. Without it the button is a way to
+# fill somebody's inbox.
+RESET_GAP = 5 * 60
+_reset_sent = {}
+_reset_lock = threading.Lock()
+
+
+def _mail_reset(user_id: int) -> None:
+    try:
+        with Session(engine) as session:
+            user = session.get(User, user_id)
+            if user is not None and user.active:
+                invites.send_reset(user)
+    except Exception as error:      # noqa: BLE001 - nobody is waiting on this
+        print("[reset] " + type(error).__name__ + ": " + str(error)[:160])
+
+
+@router.post("/password/forgot")
+def forgot_password(payload: Forgot, session: Session = Depends(get_session)):
+    """A link to choose a new password, mailed to the account's own address.
+
+    The answer is the same whether the address has an account or not, and the
+    mail goes out after the answer, so neither the words nor the time it takes
+    say who works here. Any domain: unlike an invitation this gives nobody new
+    a way in, it only reaches a mailbox that already has one.
+    """
+    if not mailer.configured():
+        raise HTTPException(
+            status_code=503,
+            detail="This server cannot send mail yet. Ask a manager to send "
+                   "you a new link from Settings, Team.")
+    email = invites.normalise(payload.email)
+    user = session.exec(select(User).where(User.email == email)).first() \
+        if "@" in email else None
+    if user is not None and user.active:
+        now = time.time()
+        with _reset_lock:
+            recent = now - _reset_sent.get(user.id, 0) < RESET_GAP
+            if not recent:
+                _reset_sent[user.id] = now
+        if not recent:
+            threading.Thread(target=_mail_reset, args=(user.id,),
+                             name="reset-mail", daemon=True).start()
+    return {"ok": True}

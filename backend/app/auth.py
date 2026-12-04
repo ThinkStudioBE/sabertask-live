@@ -28,6 +28,8 @@ PUBLIC_PATHS = {
     # where they choose a password cannot sit behind the login. What stands in
     # for a session is the signature on the link, checked inside the route.
     "/invite", "/api/invite/check", "/api/invite/accept",
+    # Somebody who forgot their password is by definition not signed in.
+    "/api/password/forgot",
 }
 # Quote pages sit behind the login too. A real deployment would want them
 # shareable with the customer; this one is reachable on a public URL and the

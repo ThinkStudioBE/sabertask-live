@@ -89,9 +89,14 @@ def _sign(payload: str, password_hash: str) -> str:
     ).decode().rstrip("=")
 
 
-def make_token(user: User) -> str:
-    body = json.dumps({"uid": user.id, "ts": int(time.time())},
-                      separators=(",", ":"))
+def make_token(user: User, kind: str = "invite") -> str:
+    """`kind` is "invite" or "reset". It is inside the signed part, so a link
+    asked for from the sign-in page cannot be dressed up as a week-long
+    invitation."""
+    data = {"uid": user.id, "ts": int(time.time())}
+    if kind != "invite":
+        data["k"] = kind
+    body = json.dumps(data, separators=(",", ":"))
     encoded = base64.urlsafe_b64encode(body.encode()).decode().rstrip("=")
     return encoded + "." + _sign(encoded, user.password_hash)
 
@@ -100,22 +105,29 @@ def read_token(session: Session, raw: Optional[str]) -> Optional[User]:
     """The user this link is for, or None. None covers forged, expired and
     already used, deliberately: telling them apart out loud only helps whoever
     is guessing."""
+    return read_link(session, raw)[0]
+
+
+def read_link(session: Session, raw: Optional[str]) -> Tuple[Optional[User], str]:
+    """(user, kind) for a good link, (None, "") for any other."""
     if not raw or "." not in raw:
-        return None
+        return None, ""
     encoded, signature = raw.rsplit(".", 1)
     try:
         padded = encoded + "=" * (-len(encoded) % 4)
         data = json.loads(base64.urlsafe_b64decode(padded).decode())
-    except (ValueError, TypeError):
-        return None
-    user = session.get(User, data.get("uid"))
+        user = session.get(User, int(data.get("uid")))
+    except (ValueError, TypeError, AttributeError):
+        return None, ""
     if user is None or not user.active:
-        return None
+        return None, ""
     if not hmac.compare_digest(_sign(encoded, user.password_hash), signature):
-        return None
-    if int(time.time()) - int(data.get("ts") or 0) > config.INVITE_MAX_AGE:
-        return None
-    return user
+        return None, ""
+    kind = "reset" if data.get("k") == "reset" else "invite"
+    max_age = config.RESET_MAX_AGE if kind == "reset" else config.INVITE_MAX_AGE
+    if int(time.time()) - int(data.get("ts") or 0) > max_age:
+        return None, ""
+    return user, kind
 
 
 def invite_url(token: str) -> str:
@@ -265,6 +277,79 @@ def send(session: Session, user: User, inviter: Optional[User]) -> str:
     try:
         mailer.deliver(user.email, subject, text, html=html,
                        reply_to=(inviter.email if inviter else None))
+    except mailer.MailError as error:
+        raise InviteError(str(error))
+    return user.email
+
+
+# ----------------------------------------------------------------- reset ---
+
+def compose_reset(user: User, url: str) -> Tuple[str, str, str]:
+    """(subject, plain text, html) for a link asked for on the sign-in page."""
+    base = config.PUBLIC_URL.rstrip("/")
+    first = user.name.split()[0] if user.name.split() else "there"
+    subject = "Choose a new password for " + config.APP_NAME
+
+    text = "\n".join([
+        "Hi " + first + ",",
+        "",
+        "Somebody asked for a new password for " + user.email + " on "
+        "Sabertask Sales. If that was you, choose one here:",
+        url,
+        "",
+        "The link works once and runs out after an hour. If it has, ask for "
+        "another one on the sign-in page.",
+        "",
+        "If it was not you, ignore this mail: your password stays as it is.",
+        "",
+        base,
+    ])
+
+    inner = """      <tr><td style="padding:24px 34px 0;__SANS__">
+        <h1 style="margin:0 0 14px;font-size:21px;line-height:1.3;color:#0a0f18;
+                   font-weight:700;">A new password, __FIRST__</h1>
+        <p style="margin:0 0 24px;font-size:15px;line-height:1.65;color:#3f4a5a;">
+          Somebody asked for a new password for <strong>__EMAIL__</strong> on
+          Sabertask Sales. If that was you, choose one here.
+        </p>
+      </td></tr>
+      <tr><td style="padding:0 34px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+          <tr><td style="background:#4462f8;border-radius:9px;">
+            <a href="__URL__"
+               style="display:inline-block;padding:13px 26px;__SANS__
+                      font-size:15px;font-weight:600;color:#ffffff;
+                      text-decoration:none;">Choose a new password</a>
+          </td></tr>
+        </table>
+      </td></tr>
+      <tr><td style="padding:20px 34px 30px;__SANS__">
+        <p style="margin:0;font-size:12.5px;line-height:1.65;color:#64748b;">
+          The link works once and runs out after an hour. If it has, ask for
+          another one on the sign-in page. If the button does nothing, paste
+          this into your browser:<br>
+          <span style="color:#4462f8;word-break:break-all;">__URL__</span>
+        </p>
+      </td></tr>"""
+
+    html = _frame(subject, inner,
+                  "If you did not ask for this, ignore it: your password "
+                  "stays as it is until somebody uses the link.")
+    for zoek, waarde in (("__SANS__", SANS), ("__BASE__", base),
+                         ("__FIRST__", first), ("__URL__", url),
+                         ("__EMAIL__", user.email)):
+        html = html.replace(zoek, waarde)
+    return subject, text, html
+
+
+def send_reset(user: User) -> str:
+    """A reset link to the account's own address, and nowhere else."""
+    if not mailer.configured():
+        raise InviteError("This server cannot send mail yet.")
+    url = invite_url(make_token(user, "reset"))
+    subject, text, html = compose_reset(user, url)
+    try:
+        mailer.deliver(user.email, subject, text, html=html)
     except mailer.MailError as error:
         raise InviteError(str(error))
     return user.email

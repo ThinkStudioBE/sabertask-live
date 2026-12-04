@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/sabertask.css?v=66">
+<link rel="stylesheet" href="/sabertask.css?v=67">
 </head>
 <body>
 <div class="login-page">
@@ -44,8 +44,10 @@
     <p class="tag">Sales platform</p>
     <div class="demo-hint" style="margin-top:14px;border-top:0;padding-top:0">
       <b>This link is not valid any more.</b>
-      <p style="margin:10px 0 0">An invitation works once and runs out after
-      seven days. Ask whoever set up your account to send a new one.</p>
+      <p style="margin:10px 0 0">A link works once. An invitation runs out
+      after seven days, a new-password link after an hour. Ask for a new one
+      with "Forgot your password?" on the sign-in page, or ask whoever set up
+      your account to send one.</p>
     </div>
     <a class="btn" style="width:100%;margin-top:16px;text-align:center;
        text-decoration:none" href="/login">To the sign-in page</a>
@@ -71,6 +73,9 @@ fetch('/api/invite/check?token=' + encodeURIComponent(token))
   .then(function (data) {
     if (!data.ok) { dead.hidden = false; return; }
     document.getElementById('who').textContent = data.name + ' · ' + data.email;
+    if (data.reset) {
+      document.querySelector('label[for="password"]').textContent = 'Choose a new password';
+    }
     form.hidden = false;
     document.getElementById('password').focus();
   })
