@@ -757,6 +757,9 @@ function teamPanel() {
             + row.segment_labels.map(esc).join(', ')
           : '')
       + ' <span class="sub-sep">&middot;</span> ' + state_label + mailbox_label
+      + (row.needs_booking && row.state === 'in'
+          ? ' <span class="stage-tag" title="Book a discovery call is left off their mails until they add one">no booking page</span>'
+          : '')
       + '</div>'
       + (row.shared && row.shared.length
           ? '<div class="co-sub">Shares ' + row.shared.map(esc).join(', ')
@@ -931,6 +934,7 @@ function viewSettings() {
   // The two connections to the customer's own systems come first: their
   // mailboxes and their CRM. Both are made by them, with keys only they see.
   html += mailboxPanel();
+  html += bookingPanel();
   // The CRM connection and the list of countries decide what everybody else
   // sees, so they belong to whoever runs the installation rather than to
   // anybody who happens to be a manager.
@@ -1413,6 +1417,11 @@ function mailEditor(row) {
       ? 'Sent from ' + esc(row.sent_from) + '. The reply comes back to that mailbox.'
       : 'Sent and logged on the deal.') + '</div>';
   } else if (box.connected) {
+    if (!((state.meta && state.meta.me) || {}).booking_url) {
+      html += '<div class="hs-warn" style="margin:0 0 10px">Your mail goes out without '
+        + 'the Book a discovery call button: there is no booking page of yours yet. '
+        + '<a href="#settings" data-act="setup-open" data-panel="booking">Add it under Settings</a>.</div>';
+    }
     html += '<div class="mail-note">Send leaves from your own mailbox, '
       + esc(box.email) + ': it is in your Sent folder and the reply comes back '
       + 'to you. Once it has gone, '
@@ -1502,6 +1511,35 @@ function mailboxSetupForm(box) {
     + 'before they are stored, so a wrong paste says so straight away. The '
     + 'secret is kept encrypted and is never shown again, here or anywhere '
     + 'else.</div>';
+}
+
+/* The page behind "Book a discovery call" in every mail this person sends.
+   Their own calendar, so a prospect who wants to talk books with whoever
+   wrote to them. */
+function bookingPanel() {
+  var me = (state.meta && state.meta.me) || {};
+  var link = me.booking_url || '';
+  return '<div class="panel" id="panel-booking" style="margin-bottom:14px">'
+    + '<h3 style="margin:0 0 4px">Your booking page</h3>'
+    + '<div class="co-sub" style="margin-bottom:14px">Every mail you send ends with two '
+    + 'buttons: <strong>Book a discovery call</strong>, which opens this page, and '
+    + '<strong>Discover more</strong>, which opens sabertask.com. A prospect who presses '
+    + 'either one moves to Engaged and the follow-up mails stop, so you know to call.</div>'
+    + (link
+        ? '<div class="hs-state on"><strong>Your booking page is set</strong>'
+          + '<div class="co-sub"><a href="' + esc(link) + '" target="_blank" rel="noopener">'
+          + esc(link) + '</a></div></div>'
+        : '<div class="hs-state off"><strong>No booking page yet</strong>'
+          + '<div class="co-sub">Until there is one, your mails carry only Discover more. '
+          + 'Make one in Google Calendar: Create, then Appointment schedule, a 30-minute '
+          + 'discovery call, and copy its booking link. Calendly works too.</div></div>')
+    + '<div class="set-add" style="margin-top:12px">'
+    + '<input type="url" id="booking-url" class="set-inp" style="flex:1 1 420px;max-width:640px" '
+    + 'autocomplete="off" spellcheck="false" placeholder="https://calendar.app.google/..." '
+    + 'value="' + esc(link) + '">'
+    + '<button class="btn primary" data-act="booking-save">Save</button>'
+    + (link ? '<button class="btn" data-act="booking-clear">Remove</button>' : '')
+    + '</div></div>';
 }
 
 /* Sending from your own mailbox, on the Settings screen. Two things live
@@ -2782,6 +2820,8 @@ document.addEventListener('click', function (event) {
         + '<iframe class="mp-frame" title="The mail" sandbox="allow-same-origin allow-popups"></iframe>'
         + (out.from_connected ? '' : '<div class="mp-note">Your mailbox is not connected '
           + 'yet. Connect it and this mail leaves from there, exactly as shown.</div>')
+        + (out.has_booking ? '' : '<div class="mp-note">No Book a discovery call button: '
+          + 'add your booking page under Settings and it appears here.</div>')
         + '</div>';
       document.body.appendChild(pop);
       var frame = pop.querySelector('.mp-frame');
@@ -2858,6 +2898,18 @@ document.addEventListener('click', function (event) {
       } catch (error) { /* then it lands on Settings, which is fine too */ }
       window.location.href = '/api/mailbox/connect';
     });
+    return;
+  }
+
+  if (act === 'booking-save' || act === 'booking-clear') {
+    var bookingValue = act === 'booking-clear' ? ''
+      : (document.getElementById('booking-url').value || '').trim();
+    target.disabled = true;
+    api('/api/me/booking', { method: 'PATCH', body: { booking_url: bookingValue } })
+      .then(function () {
+        toast(bookingValue ? 'Booking page saved' : 'Booking page removed');
+        return refreshMeta();
+      }).catch(function (error) { toast(error.message); target.disabled = false; });
     return;
   }
 

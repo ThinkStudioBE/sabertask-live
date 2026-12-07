@@ -1,12 +1,12 @@
-"""A first mail as it goes out: the text the rep wrote, and the signature of
-whoever sends it.
+"""A first mail as it goes out: the text the rep wrote, two buttons, and the
+signature of whoever sends it.
 
-Deliberately a letter and not a newsletter. A cold mail with a banner, a
-coloured header and buttons reads as marketing and is filtered as marketing;
-one that looks like a person wrote it, with a proper signature under it, is
-read. So the body is plain paragraphs in a mail font, and the design lives in
-the signature: the Sabertask mark, the sender's name and function, how to
-reach them.
+Still a letter and not a newsletter: no banner and no coloured header, plain
+paragraphs in a mail font, and the design lives in the signature (the
+Sabertask mark, the sender's name and function, how to reach them). The one
+exception is the pair of buttons under the text, asked for by Dries on
+2026-12-07 and built as in Beacon Sales: "Book a discovery call" in the
+sender's own calendar and "Discover more" on sabertask.com (`tracking.py`).
 
 The signature is the sender's, not the deal owner's. Whoever presses Send is
 who the mail is from, so a deal Lucas sends for Dries carries Lucas's name.
@@ -20,7 +20,7 @@ from typing import List, Optional, Tuple
 
 from sqlmodel import Session, select
 
-from . import config
+from . import config, tracking
 from .models import User
 
 WEBSITE = "https://www.sabertask.com"
@@ -92,7 +92,39 @@ def _paragraphs(text: str) -> str:
         for block in blocks)
 
 
-def render_html(card: dict, body: str, subject: str = "") -> str:
+def _button(label: str, href: str, primary: bool) -> str:
+    """A bulletproof button: a bordered table cell around a link, which every
+    mail program draws, Outlook included."""
+    if primary:
+        cell = "background:" + BRAND_BLUE + ";border:1px solid " + BRAND_BLUE + ";"
+        colour = "#ffffff"
+    else:
+        cell = "background:#ffffff;border:1px solid #cbd5e1;"
+        colour = "#0a0f18"
+    return (
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+        'style="border-collapse:separate;"><tr>'
+        '<td align="center" style="' + cell + 'border-radius:8px;padding:10px 18px;">'
+        '<a href="' + escape(href, quote=True) + '" style="display:inline-block;'
+        'font-family:' + FONT + ';font-size:14px;font-weight:bold;line-height:18px;'
+        'color:' + colour + ';text-decoration:none;">' + escape(label) + '</a>'
+        '</td></tr></table>')
+
+
+def _buttons_html(buttons: list) -> str:
+    if not buttons:
+        return ""
+    # Inline-block so the pair wraps on a narrow phone instead of overflowing;
+    # Outlook stacks them, which is the same answer one step early.
+    cells = "".join(
+        '<div style="display:inline-block;vertical-align:top;margin:0 10px 8px 0;">'
+        + _button(label, href, primary) + '</div>'
+        for label, href, primary in buttons)
+    return '<div style="margin:6px 0 4px;">' + cells + '</div>'
+
+
+def render_html(card: dict, body: str, subject: str = "",
+                buttons: Optional[list] = None) -> str:
     base = config.PUBLIC_URL.rstrip("/")
     title_line = escape(card["title"]) + (" &middot; " if card["title"] else "") \
         + escape(card["company"])
@@ -122,14 +154,19 @@ def render_html(card: dict, body: str, subject: str = "") -> str:
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
         'style="max-width:600px;width:100%;"><tr><td style="font-family:' + FONT
         + ';font-size:14.5px;line-height:1.6;color:#1f2937;">'
-        + _paragraphs(body) + signature
+        + _paragraphs(body) + _buttons_html(buttons or []) + signature
         + '</td></tr></table></td></tr></table></body></html>')
 
 
-def render_text(card: dict, body: str) -> str:
-    """The same mail for a mail program that shows no HTML, and for the mail
-    a rep sends from their own program."""
-    lines = [body.rstrip(), "", "--", card["name"]]
+def render_text(card: dict, body: str, buttons: Optional[list] = None) -> str:
+    """The same mail for a mail program that shows no HTML: the buttons spelled
+    out as links, since there is no button to press."""
+    lines = [body.rstrip(), ""]
+    for label, href, _primary in buttons or []:
+        lines.append(label + ": " + href)
+    if buttons:
+        lines.append("")
+    lines += ["--", card["name"]]
     lines.append(((card["title"] + " | ") if card["title"] else "") + card["company"])
     lines.append(card["email"])
     lines.append(WEBSITE_LABEL)
@@ -137,8 +174,13 @@ def render_text(card: dict, body: str) -> str:
 
 
 def render(session: Session, user: User, address: str, subject: str,
-           body: str) -> Tuple[str, str, dict]:
-    """(html, text, card) for this sender."""
+           body: str, language: str = "English",
+           deal_id: Optional[int] = None) -> Tuple[str, str, dict]:
+    """(html, text, card) for this sender, with the buttons in the language
+    the mail is written in."""
     card = sender_card(user, address)
     text_body = strip_signoff(body, session)
-    return render_html(card, text_body, subject), render_text(card, text_body), card
+    buttons = tracking.buttons(deal_id, user, language)
+    card["buttons"] = [{"label": label, "url": href} for label, href, _p in buttons]
+    return (render_html(card, text_body, subject, buttons),
+            render_text(card, text_body, buttons), card)

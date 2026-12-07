@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, invites, mailer, settings_store
+from .. import booking, config, invites, mailer, settings_store
 from ..auth import current_admin, current_user, hash_password, is_admin
 from ..db import engine, get_session
 from ..models import Mailbox, User
@@ -114,6 +114,8 @@ def account_dict(user: User, claims=None, box: Optional[Mailbox] = None) -> dict
         # they cannot be invited at all. Saying so on the row beats a button
         # that always answers with a refusal.
         "can_invite": invites.domain_allowed(user.email),
+        "booking_url": user.booking_url or "",
+        "needs_booking": booking.can_send(user) and not (user.booking_url or "").strip(),
         "invited_at": user.invited_at.isoformat() if user.invited_at else None,
         "accepted_at": user.accepted_at.isoformat() if user.accepted_at else None,
         # The address a cold mail leaves from, and whether it still works.
@@ -140,6 +142,19 @@ def _claims(session: Session) -> dict:
         for code in rep_regions(user):
             out.setdefault(code, []).append(user.id)
     return out
+
+
+class BookingIn(BaseModel):
+    booking_url: str = ""
+
+
+@router.patch("/me/booking")
+def my_booking(payload: BookingIn, session: Session = Depends(get_session),
+               user: User = Depends(current_user)):
+    """Everybody sets their own booking page; an admin can set anybody's
+    through PATCH /users/{id}."""
+    booking.save(session, user, payload.booking_url)
+    return {"booking_url": user.booking_url or ""}
 
 
 @router.get("/users")
@@ -261,6 +276,7 @@ def resend(user_id: int, session: Session = Depends(get_session),
 
 
 class EditUser(BaseModel):
+    booking_url: Optional[str] = None
     name: Optional[str] = None
     title: Optional[str] = None
     role: Optional[str] = None
@@ -281,6 +297,8 @@ def edit_user(user_id: int, payload: EditUser,
         user.initials = initials_for(user.name)
     if payload.title is not None:
         user.title = payload.title.strip() or None
+    if payload.booking_url is not None:
+        booking.save(session, user, payload.booking_url)
     if payload.role is not None:
         if payload.role not in ("rep", "manager", "admin"):
             raise HTTPException(status_code=400,
@@ -346,9 +364,13 @@ def accept_invite(payload: Accept, session: Session = Depends(get_session)):
         raise HTTPException(
             status_code=400,
             detail="Use at least " + str(MIN_PASSWORD) + " characters.")
+    first_time = user.accepted_at is None
     user.password_hash = hash_password(password)
     user.accepted_at = datetime.utcnow()
     session.add(user)
+    if first_time:
+        # Somebody new on the team makes their booking page like the rest did.
+        booking.give_task(session, user)
     session.commit()
     # Every other link signed against the old hash is dead from here, this
     # one included.

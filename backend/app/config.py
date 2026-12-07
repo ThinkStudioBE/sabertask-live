@@ -249,6 +249,33 @@ STAGE_NEXT_STEP = {
     "lost": {"step": "Log why we lost", "days": 1},
     "nurture": {"step": None, "days": None},
 }
+# ------------------------------------------------------------ mail buttons ---
+# Two buttons under every mail, as in Beacon: book a call in the sender's own
+# calendar, or read more on sabertask.com first. "Discover more" goes to the
+# site; "Book a discovery call" to the sender's booking page, or to the house
+# page below when they have none. With neither, the booking button is left off
+# rather than pointing nowhere.
+DISCOVER_URL = os.getenv("DISCOVER_URL", "https://www.sabertask.com").strip()
+BOOKING_URL = os.getenv("BOOKING_URL", "").strip()
+# Mail scanners open every link in a message the moment it arrives, so a press
+# within this many seconds of the send is a machine, not a prospect. Beacon
+# learned this the hard way: Engaged filled with deals nobody had touched.
+CTA_GRACE_SECONDS = int(os.getenv("CTA_GRACE_SECONDS", "180"))
+# The labels, in the language the mail is written in.
+CTA_LABELS = {
+    "English": ("Book a discovery call", "Discover more"),
+    "Dutch": ("Plan een kennismaking", "Ontdek meer"),
+    "French": ("R\u00e9server un appel d\u00e9couverte", "En savoir plus"),
+    "German": ("Kennenlerngespr\u00e4ch buchen", "Mehr entdecken"),
+    "Danish": ("Book en introsamtale", "L\u00e6s mere"),
+    "Norwegian": ("Book en introsamtale", "Les mer"),
+    "Swedish": ("Boka ett introsamtal", "L\u00e4s mer"),
+    "Finnish": ("Varaa tutustumispuhelu", "Lue lis\u00e4\u00e4"),
+}
+# The task every rep gets until their booking page is in Settings. Matched on
+# this title, so saving a booking page ticks it off.
+BOOKING_TASK = "Make your booking page for discovery calls"
+
 # What follows the first mail while nobody has answered: two short follow-ups,
 # each a reply in the same thread and each sent by a person, and only then the
 # call (Dries, 2026-12-07). Days count from the mail before, so the follow-ups

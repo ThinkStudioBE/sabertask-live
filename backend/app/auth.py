@@ -34,7 +34,9 @@ PUBLIC_PATHS = {
 # Quote pages sit behind the login too. A real deployment would want them
 # shareable with the customer; this one is reachable on a public URL and the
 # documents name a real organisation, so there is no unauthenticated way in.
-PUBLIC_PREFIXES = ("/assets/",)
+# "/r/" is the buttons in a cold mail: the person pressing one is a prospect
+# with no account. The link carries its own signature, checked in api/track.py.
+PUBLIC_PREFIXES = ("/assets/", "/r/")
 
 
 # ------------------------------------------------------------------ passwords ---

@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from .. import (after_push, config, mail_design, mailbox, outreach, settings_store,
-               visibility)
+               tracking, visibility)
 from ..auth import current_user
 from ..db import get_session
 from ..models import Company, Contact, Deal, MailDraft, Mailbox, Note, SentMail, User
@@ -115,6 +115,10 @@ def _row(deal: Deal, company: Company, owner: Optional[User],
             "sent_at": sent.sent_at.isoformat() if sent.sent_at else None,
         } for sent in (history or [])],
     }
+
+
+def _language(company: Company) -> str:
+    return company.language or config.language_for(company.country, company.city)
 
 
 def _eligible(session: Session, user: User, mine: bool):
@@ -420,9 +424,14 @@ def render_mail(deal_id: int, payload: SendIn,
     body = payload.body if payload.body is not None else (draft.body if draft else "")
     box = session.get(Mailbox, user.id)
     address = box.email if box else user.email
-    html, text, card = mail_design.render(session, user, address, subject, body)
+    html, text, card = mail_design.render(session, user, address, subject, body,
+                                          _language(company), deal.id)
+    # In the preview a button opens in a new tab rather than inside the frame.
+    html = html.replace("<head>", '<head><base target="_blank">', 1)
     contact = _contact_for(session, company.id, deal)
     return {"html": html, "text": text, "subject": subject,
+            "buttons": card.get("buttons", []),
+            "has_booking": bool(tracking.booking_page(user)),
             "from_name": card["name"], "from_address": address,
             "from_connected": box is not None,
             "to": (draft.to_email if draft and draft.to_email else
@@ -477,7 +486,8 @@ def send_mail(deal_id: int, payload: SendIn,
     # The letter as it goes out: the text, signed by whoever pressed Send.
     box = session.get(Mailbox, user.id)
     html, text, _card = mail_design.render(
-        session, user, box.email if box else user.email, draft.subject, draft.body)
+        session, user, box.email if box else user.email, draft.subject, draft.body,
+        _language(company), deal.id)
 
     with _sending_lock:
         if deal.id in _sending:

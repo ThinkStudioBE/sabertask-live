@@ -12,12 +12,13 @@ from sqlmodel import Session
 
 from . import config, webfinder
 from .auth import AuthMiddleware, authenticate, make_session_cookie
-from .db import get_session, init_db
+from .db import engine, get_session, init_db
 from .api import (
     clients, companies, deals, hubspot, leads, mail, meta, quotes, reports, settings,
     tasks, transfer, users,
 )
 from .api import mailbox as mailbox_api
+from .api import track as track_api
 from .seed import DESKS, seed_if_empty, sync_passwords
 from .serializers import user_dict
 
@@ -48,6 +49,14 @@ def startup():
     init_db()
     seed_if_empty()
     sync_passwords()
+    # The booking-page task for everybody, the first time this runs.
+    try:
+        from sqlmodel import Session as _Session
+        from . import booking
+        with _Session(engine) as session:
+            booking.tasks_once(session)
+    except Exception as error:  # noqa: BLE001 - a task is not worth a failed boot
+        print("[booking] tasks not made: " + type(error).__name__ + ": " + str(error)[:120])
     # Idle until a row in the settings table tells it to work.
     webfinder.start()
 
@@ -105,6 +114,7 @@ app.include_router(transfer.router)
 app.include_router(hubspot.router)
 app.include_router(users.router)
 app.include_router(mailbox_api.router)
+app.include_router(track_api.router)
 
 
 # Everything between these two comments is for a laptop only. The page is

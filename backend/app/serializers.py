@@ -106,6 +106,8 @@ def user_dict(user: Optional[User]):
         "role": user.role,
         "initials": user.initials or "".join(p[0] for p in user.name.split()[:2]).upper(),
         "color": user.color,
+        # Their own booking page: public by nature, it is in every mail they send.
+        "booking_url": user.booking_url or "",
         "segments": [s.strip() for s in (user.segments or "").split(",") if s.strip()],
         "segment_labels": [
             config.SEGMENT_SHORT.get(s.strip(), s.strip())

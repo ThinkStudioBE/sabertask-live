@@ -40,6 +40,11 @@ class User(SQLModel, table=True):
     # settles which of two people in the same country takes it.
     regions: Optional[str] = None
     active: bool = Field(default=True)
+    # This person's own booking page (a Google appointment schedule, Calendly,
+    # anything with https). The "Book a discovery call" button in the mail they
+    # send opens it, so a prospect who wants to talk lands in the calendar of
+    # the person who wrote to them.
+    booking_url: Optional[str] = None
     # An invited colleague holds a password nobody has until they set their own,
     # so these two are how a screen tells "waiting on them" from "signed in at
     # least once". Without them an account that never accepted looks identical
