@@ -269,6 +269,11 @@ class MailDraft(SQLModel, table=True):
     body: str = Field(default="")
     written_by: str = Field(default="template")   # template | claude | rep
     status: str = Field(default="draft", index=True)  # draft | sent | skipped
+    # 0 is the first mail, 1 and 2 the follow-ups. Once a mail goes and a
+    # follow-up is due, this same row becomes that follow-up; what went is kept
+    # in SentMail. `due_on` is the day the follow-up is planned for.
+    step: int = Field(default=0)
+    due_on: Optional[date] = None
     edited: bool = Field(default=False)
     sent_at: Optional[datetime] = None
     # Filled when the platform sent it itself: whose mailbox it left from and
@@ -279,6 +284,27 @@ class MailDraft(SQLModel, table=True):
     skipped_reason: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class SentMail(SQLModel, table=True):
+    """Every mail that left for a deal: the first one and each follow-up.
+
+    The draft row is the mail being worked on; this is what actually went, so
+    the Mail tab can show the whole thread and a follow-up can answer in it.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    deal_id: int = Field(foreign_key="deal.id", index=True)
+    step: int = Field(default=0)
+    to_email: Optional[str] = None
+    subject: str = Field(default="")
+    body: str = Field(default="")
+    sent_at: datetime = Field(default_factory=utcnow)
+    sent_from: Optional[str] = None
+    sent_by_id: Optional[int] = None
+    provider_id: Optional[str] = None   # Gmail's id for the message
+    thread_id: Optional[str] = None     # Gmail's thread, which a follow-up joins
+    header_id: Optional[str] = None     # the Message-ID we gave it
 
 
 class Mailbox(SQLModel, table=True):

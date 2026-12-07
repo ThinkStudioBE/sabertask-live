@@ -1273,7 +1273,24 @@ function afterMail() {
   load();
 }
 
+/* "First mail", "Follow-up 1", "Follow-up 2": what the rep calls them. */
+function mailName(step) {
+  return step ? 'Follow-up ' + step : 'First mail';
+}
+
+function dayName(dateString) {
+  if (!dateString) return '';
+  var day = new Date(dateString.slice(0, 10) + 'T00:00:00');
+  return day.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
 function mailState(row) {
+  if (row.stopped) return '<span class="stage-tag nurture">follow-ups stopped</span>';
+  if (row.step && row.status === 'draft') {
+    return '<span class="stage-tag trial">follow-up ' + row.step + ' of ' + row.follow_ups
+      + (row.subject ? ' drafted' : '') + '</span>';
+  }
+  if (row.status === 'draft' && !row.subject) return '<span class="stage-tag">to write</span>';
   var map = {
     none: ['stage-tag', 'to write'], draft: ['stage-tag trial', 'drafted'],
     sent: ['stage-tag won', 'sent'], skipped: ['stage-tag nurture', 'skipped']
@@ -1305,9 +1322,55 @@ function mailEditor(row) {
       + '. Drafting again puts it back on the list.</div>';
   }
 
+  // What already went, oldest first, each one open to read again.
+  var history = row.history || [];
+  if (history.length) {
+    html += '<label class="mail-label">Sent so far</label><div class="mail-thread">';
+    history.forEach(function (mail) {
+      html += '<details class="mail-sent"><summary><strong>' + mailName(mail.step)
+        + '</strong> &middot; ' + esc(dayName(mail.sent_at)) + ' &middot; '
+        + esc(mail.subject) + '</summary>'
+        + '<div class="mail-sent-body">' + esc(mail.body) + '</div>'
+        + '<div class="co-sub">From ' + esc(mail.sent_from || '') + ' to '
+        + esc(mail.to_email || '') + '</div></details>';
+    });
+    html += '</div>';
+  }
+
+  // Everything went: the thread above is the whole story, so the last mail
+  // is not shown a second time as a greyed-out editor.
+  if (row.status === 'sent' && history.length) {
+    html += '<div class="mail-note">' + (history.length > 1
+      ? 'All ' + history.length + ' mails have gone out. Next on this deal: the follow-up call.'
+      : 'Sent' + (row.sent_from ? ' from ' + esc(row.sent_from) : '')
+        + '. The reply comes back to that mailbox.') + '</div>';
+    return html;
+  }
+
+  // A follow-up is a reply to somebody who has not answered. If they have
+  // (the deal moved on), there is nothing left to write here.
+  if (row.stopped) {
+    html += '<div class="mail-note">This deal has moved past Contacted, so '
+      + 'follow-up ' + row.step + ' and anything after it are not sent.</div>';
+    return html;
+  }
+  if (row.step && row.status === 'draft') {
+    html += '<div class="mail-next"><strong>Follow-up ' + row.step + ' of '
+      + row.follow_ups + '</strong>'
+      + (row.due_on ? ', planned for ' + esc(dayName(row.due_on)) + ' ' + dueTag(row.due_on) : '')
+      + '<div class="co-sub">Goes as a reply under your first mail, in the same thread. '
+      + (row.step >= row.follow_ups
+          ? 'The last one: after it comes the call.'
+          : 'If they answer before then, move the deal on and the follow-ups stop.')
+      + '</div></div>';
+  }
+
   if (!row.subject && row.preparing) {
-    html += '<div class="empty">The first mail is being written. It will be here '
-      + 'in a moment: reopen this tab to see it.</div>';
+    html += '<div class="empty">' + (row.step ? 'Follow-up ' + row.step : 'The first mail')
+      + ' is being written. It will be here in a moment: reopen this tab to see it.</div>';
+  } else if (!row.subject && row.step) {
+    html += '<div class="empty">This follow-up is not written yet. It is argued '
+      + 'from the mails above, so it writes itself.</div>';
   } else if (!row.subject) {
     html += '<div class="empty">No draft yet. The industry, the crew size and what '
       + 'they run today are already on file, so the first mail writes itself.</div>';
@@ -1325,7 +1388,8 @@ function mailEditor(row) {
   html += '<div class="mail-actions">';
   if (row.status !== 'sent' && !(row.preparing && !row.subject)) {
     html += '<button class="btn sm" data-act="mail-draft">'
-      + (row.subject ? 'Write it again' : 'Draft the mail') + '</button>';
+      + (row.subject ? 'Write it again' : row.step ? 'Draft the follow-up' : 'Draft the mail')
+      + '</button>';
   }
   if (row.subject) {
     html += '<button class="btn sm" data-act="mail-preview">Preview</button>';
@@ -1351,7 +1415,10 @@ function mailEditor(row) {
   } else if (box.connected) {
     html += '<div class="mail-note">Send leaves from your own mailbox, '
       + esc(box.email) + ': it is in your Sent folder and the reply comes back '
-      + 'to you. The deal is logged and moved on by itself.</div>';
+      + 'to you. Once it has gone, '
+      + (row.step >= row.follow_ups
+          ? 'the follow-up call is planned on the deal.</div>'
+          : 'follow-up ' + (row.step + 1) + ' is written for you and planned.</div>');
   } else if (box.can_connect) {
     // A mail only ever leaves from here, from the mailbox of whoever presses
     // Send. Connecting it is one Google screen, and it brings you back here.
@@ -1774,7 +1841,8 @@ function dealDrawer(payload) {
   var mail = payload.mail || { status: 'none' };
   // Counted like the other tabs: how many mails this deal holds, written or
   // sent. Where it stands is on the tab itself, not on its label.
-  var mailLabel = 'Mail (' + ((mail.subject && mail.status !== 'skipped') ? 1 : 0) + ')';
+  var mailLabel = 'Mail (' + ((mail.history || []).length
+    + ((mail.subject && mail.status === 'draft' && !mail.stopped) ? 1 : 0)) + ')';
   var tabs = [['overview', 'Overview'], ['mail', mailLabel],
     ['activity', 'Activity (' + payload.notes.length + ')'],
     ['contacts', 'Contacts (' + payload.contacts.length + ')'], ['quotes', 'Quotes (' + payload.quotes.length + ')']];
@@ -2745,8 +2813,13 @@ document.addEventListener('click', function (event) {
       return;
     }
     // It cannot be taken back, so it asks once and names both ends.
-    if (!window.confirm('Send this mail now?\n\nFrom: ' + box.email
-        + '\nTo: ' + toAddress + '\n\nIt leaves straight away and cannot be recalled.')) return;
+    var onDesk = (state.drawer && state.drawer.data && state.drawer.data.mail) || {};
+    var early = onDesk.due_on && onDesk.due_on > new Date().toISOString().slice(0, 10);
+    if (!window.confirm((onDesk.step ? 'Send follow-up ' + onDesk.step + ' now?' : 'Send this mail now?')
+        + '\n\nFrom: ' + box.email + '\nTo: ' + toAddress
+        + (onDesk.step ? '\n\nIt goes as a reply under your first mail.' : '')
+        + (early ? '\nIt is planned for ' + dayName(onDesk.due_on) + ', so this is earlier than planned.' : '')
+        + '\n\nIt leaves straight away and cannot be recalled.')) return;
     target.disabled = true;
     target.textContent = 'Sending';
     api('/api/mail/' + mailDeal() + '/send', {

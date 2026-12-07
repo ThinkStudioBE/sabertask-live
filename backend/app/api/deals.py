@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 from .. import config, hubspot_sync, visibility
 from ..auth import current_user, is_admin
 from ..db import get_session
-from ..models import (Client, Company, Contact, Deal, Lead, MailDraft, Note,
+from ..models import (Client, Company, Contact, Deal, Lead, MailDraft, Note, SentMail,
                       Quote, StageEvent, Task, User)
 from ..routing import owner_for
 from ..serializers import (
@@ -132,8 +132,14 @@ def list_deals(
     # Which deals have a cold mail written and still waiting to go out. The mail
     # lives on the deal now, so the board has to be able to say so without
     # anybody opening every card.
+    # A follow-up counts from its planned day on, and only while the deal has
+    # not moved past Contacted: a mail for next week is not waiting today.
+    stage_of = {d.id: d.stage for d in deals}
     waiting = {d.deal_id for d in session.exec(
-        select(MailDraft).where(MailDraft.status == "draft")).all()}
+        select(MailDraft).where(MailDraft.status == "draft")).all()
+        if d.subject and (not d.step or (
+            stage_of.get(d.deal_id) in config.PRE_ENGAGEMENT_STAGES
+            and (d.due_on is None or d.due_on <= date.today())))}
 
     stages = {s for s in stage.split(",") if s}
     segments = {s for s in segment.split(",") if s}
@@ -383,7 +389,7 @@ def delete_deal(deal_id: int, session: Session = Depends(get_session),
                             "Clients are not deleted from here.")
 
     company_id = deal.company_id
-    for model in (StageEvent, Note, Quote, MailDraft):
+    for model in (StageEvent, Note, Quote, MailDraft, SentMail):
         for row in session.exec(select(model).where(model.deal_id == deal.id)).all():
             session.delete(row)
     for task in session.exec(select(Task).where(Task.deal_id == deal.id)).all():

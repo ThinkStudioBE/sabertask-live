@@ -200,8 +200,9 @@ def _complain(reason: str) -> None:
     print("[mail] falling back to the plain drafter: " + reason)
 
 
-def claude_draft(facts: dict) -> Optional[Tuple[str, str]]:
-    """Returns None on any failure, so the caller can fall back quietly."""
+def _ask(system: str, prompt: str) -> Optional[str]:
+    """One mail from Claude, as text. None on any failure, so the caller can
+    fall back quietly to the template."""
     if not config.MAIL_AI_ENABLED:
         return None
     key = os.getenv("ANTHROPIC_API_KEY")
@@ -213,25 +214,6 @@ def claude_draft(facts: dict) -> Optional[Tuple[str, str]]:
     except ImportError:
         _complain("the anthropic package is not installed")
         return None
-
-    lines = [
-        # First line, because it decides every other one.
-        "Write in: " + facts["language"],
-        "Company: " + facts["company"],
-        "Industry: " + facts["segment_label"],
-        "Where: " + (facts["city"] + ", " if facts["city"] else "") + facts["country"],
-        "People in the field: " + str(facts["field_staff"]),
-        "Sites served: " + str(facts["sites"]),
-        "What they run today: " + (facts["current_tool"] or "not known, do not guess"),
-        # `greeting` is "there" exactly when the addressee is a desk rather
-        # than a person, which is what an info@ or sales@ mailbox is. Naming
-        # it as a mailbox stops the model inventing somebody to greet.
-        "Writing to: " + (facts["contact_name"]
-                          if facts["contact_name"] and facts["greeting"] != "there"
-                          else "a shared mailbox, not a person"),
-        "Seats we would start with: " + str(facts["seats"]),
-        "Sender: " + facts["rep_name"] + ", " + facts["rep_title"],
-    ]
     try:
         client = anthropic.Anthropic(api_key=key)
         response = client.messages.create(
@@ -243,8 +225,8 @@ def claude_draft(facts: dict) -> Optional[Tuple[str, str]]:
             # The mail is short but it is the first thing a prospect reads,
             # so this is not the place to economise on thinking.
             output_config={"effort": "medium"},
-            system=SYSTEM,
-            messages=[{"role": "user", "content": "\n".join(lines)}],
+            system=system,
+            messages=[{"role": "user", "content": prompt}],
         )
         stop = getattr(response, "stop_reason", None)
         if stop == "refusal":
@@ -262,9 +244,37 @@ def claude_draft(facts: dict) -> Optional[Tuple[str, str]]:
     except Exception as error:
         _complain(type(error).__name__ + ": " + str(error)[:200])
         return None
-
     if not text:
         _complain("an empty answer came back")
+        return None
+    return text
+
+
+def _fact_lines(facts: dict) -> list:
+    return [
+        # First line, because it decides every other one.
+        "Write in: " + facts["language"],
+        "Company: " + facts["company"],
+        "Industry: " + facts["segment_label"],
+        "Where: " + (facts["city"] + ", " if facts["city"] else "") + facts["country"],
+        "People in the field: " + str(facts["field_staff"]),
+        "Sites served: " + str(facts["sites"]),
+        "What they run today: " + (facts["current_tool"] or "not known, do not guess"),
+        # `greeting` is "there" exactly when the addressee is a desk rather
+        # than a person, which is what an info@ or sales@ mailbox is. Naming
+        # it as a mailbox stops the model inventing somebody to greet.
+        "Writing to: " + (facts["contact_name"]
+                          if facts["contact_name"] and facts["greeting"] != "there"
+                          else "a shared mailbox, not a person"),
+        "Seats we would start with: " + str(facts["seats"]),
+        "Sender: " + facts["rep_name"] + ", " + facts["rep_title"],
+    ]
+
+
+def claude_draft(facts: dict) -> Optional[Tuple[str, str]]:
+    """Returns None on any failure, so the caller can fall back quietly."""
+    text = _ask(SYSTEM, "\n".join(_fact_lines(facts)))
+    if text is None:
         return None
     match = re.match(r"\s*subject\s*:\s*(.+?)\n(.*)", text, re.IGNORECASE | re.DOTALL)
     if not match:
@@ -293,3 +303,88 @@ def draft_for(company, deal, contact, rep) -> Tuple[str, str, str]:
     if facts["language"] != "English":
         return subject, body, "template-en"
     return subject, body, "template"
+
+
+# ------------------------------------------------------------ follow-ups ---
+# Two short mails after the first one, while nobody has answered. Each goes as
+# a reply in the same thread, so it carries no subject of its own: it is
+# "Re:" and the first mail's subject.
+
+FOLLOW_UP_SYSTEM = (
+    "You write a follow-up to a first-contact sales email for Sabertask, which "
+    "sells field service management software: a mobile app for the crew (clock "
+    "in and out with GPS, the day's tasks, photo documentation) and a web "
+    "dashboard for the office (planning, shifts, quality reports, invoicing from "
+    "the same data), per user per month, starting with a 30-day trial.\n\n"
+    "The prospect has not answered. You are given the facts and the mails "
+    "already sent. Write only the text of the next mail: it goes as a reply in "
+    "the same thread, so no subject line.\n\n"
+    "Rules. Write in the language named in the facts, in the same plain, direct "
+    "register as the mails before it. Do not repeat or summarise the earlier "
+    "mails, and never write 'just following up', 'bumping this', 'circling "
+    "back', 'did you see my mail' or anything like it. Use the reader's name "
+    "exactly as given; when the facts say a shared mailbox, open with 'Hello,' "
+    "on its own line. No bullet lists, no bold, no exclamation marks. Invent "
+    "nothing: no figures, customers or results that are not in the facts. End "
+    "with the sender's first and last name only.\n\n"
+    "Follow-up 1: under 80 words. Add one new, concrete thing the first mail did "
+    "not say, true of every company in their sector (for example what the "
+    "office sees the same afternoon, or the invoice made from the work as it was "
+    "logged), and ask again for twenty minutes, with an easy way to answer.\n"
+    "Follow-up 2, the last one: under 60 words. Say plainly that this is the "
+    "last mail for now, make it easy to say no or to name a better moment, and "
+    "leave the door open without pressure."
+)
+
+
+def template_follow_up(facts: dict, step: int) -> str:
+    if step <= 1:
+        middle = (
+            "One thing I left out of my earlier mail. With Sabertask the office "
+            "sees the day's work the same afternoon, photos and times included, "
+            "and the invoice is made from exactly that, so nothing is typed "
+            "twice and a client who disputes a visit gets the proof straight "
+            "away.\n\n"
+            "Twenty minutes on one of your own sites would show it best. Reply "
+            "with a day that suits you and I will send an invite."
+        )
+    else:
+        middle = (
+            "I have written twice, so this is my last mail for now. If planning "
+            "and proof of work for your crews is not on the agenda this year, no "
+            "answer is needed. If it is, one line with a good week is enough and "
+            "I will keep twenty minutes free."
+        )
+    return "Hi " + facts["greeting"] + ",\n\n" + middle + "\n\n" + facts["rep_name"]
+
+
+def follow_up_subject(first_subject: str) -> str:
+    subject = (first_subject or "").strip()
+    while re.match(r"(?i)^re\s*:\s*", subject):
+        subject = re.sub(r"(?i)^re\s*:\s*", "", subject, count=1)
+    return "Re: " + subject if subject else ""
+
+
+def follow_up_for(company, deal, contact, rep, step: int,
+                  earlier: list) -> Tuple[str, str, str]:
+    """(subject, body, who wrote it) for follow-up `step` (1 or 2), argued from
+    the mails in `earlier`: (step, subject, body) of what already went."""
+    facts = facts_for(company, deal, contact, rep)
+    first_subject = earlier[0][1] if earlier else ""
+    subject = follow_up_subject(first_subject)
+    lines = _fact_lines(facts) + [
+        "",
+        "This is follow-up " + str(step) + " of " + str(len(config.FOLLOW_UP_DAYS))
+        + (" (the last one)" if step >= len(config.FOLLOW_UP_DAYS) else "") + ".",
+    ]
+    for sent_step, sent_subject, sent_body in earlier:
+        lines += ["", ("First mail" if sent_step == 0 else "Follow-up " + str(sent_step))
+                  + ", already sent. Subject: " + sent_subject, sent_body]
+    body = _ask(FOLLOW_UP_SYSTEM, "\n".join(lines))
+    if body:
+        # A subject line the model added anyway does not belong in a reply.
+        body = re.sub(r"(?i)^\s*subject\s*:.*\n+", "", body).strip()
+    if body:
+        return subject, body, "claude"
+    body = template_follow_up(facts, step)
+    return subject, body, ("template-en" if facts["language"] != "English" else "template")

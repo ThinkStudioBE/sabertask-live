@@ -22,7 +22,7 @@ import secrets
 import time
 from datetime import datetime
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, make_msgid
 from typing import Optional
 from urllib.parse import urlencode
 
@@ -398,11 +398,21 @@ def _access_token(session: Session, box: Mailbox) -> str:
 
 
 def compose(sender_name: str, sender: str, to_name: Optional[str], to: str,
-            subject: str, body: str, html: Optional[str] = None) -> str:
+            subject: str, body: str, html: Optional[str] = None,
+            header_id: Optional[str] = None,
+            reply_to_id: Optional[str] = None) -> str:
     """The message as Gmail wants it, base64url: the plain text, and the
     designed version beside it when there is one, so a mail program that shows
-    no HTML still gets the whole letter."""
+    no HTML still gets the whole letter.
+
+    `reply_to_id` is the Message-ID of the mail this one follows up, so the
+    prospect's mail program shows the follow-up under the first mail."""
     message = EmailMessage()
+    if header_id:
+        message["Message-ID"] = header_id
+    if reply_to_id:
+        message["In-Reply-To"] = reply_to_id
+        message["References"] = reply_to_id
     message["From"] = formataddr((sender_name or "", sender))
     name = (to_name or "").strip()
     message["To"] = formataddr((name, to)) \
@@ -415,9 +425,15 @@ def compose(sender_name: str, sender: str, to_name: Optional[str], to: str,
 
 
 def send(session: Session, user: User, to: str, to_name: Optional[str],
-         subject: str, body: str, html: Optional[str] = None) -> dict:
-    """Sends one mail as this user. Returns {"from", "id"}; raises
-    MailboxError with a reason the user can read."""
+         subject: str, body: str, html: Optional[str] = None,
+         thread_id: Optional[str] = None,
+         reply_to_id: Optional[str] = None) -> dict:
+    """Sends one mail as this user. Returns {"from", "id", "thread",
+    "header_id"}; raises MailboxError with a reason the user can read.
+
+    A follow-up passes the first mail's Gmail thread and Message-ID, so it
+    lands in the same conversation in the rep's Sent folder and, as a reply,
+    under the first mail at the other end too."""
     if not configured():
         raise MailboxError("Sending from your own mailbox is not set up on "
                            "this server yet.", "unavailable")
@@ -432,9 +448,15 @@ def send(session: Session, user: User, to: str, to_name: Optional[str],
         raise MailboxError("The mail has no subject or no text yet.")
 
     token = _access_token(session, box)
-    raw = compose(user.name, box.email, to_name, to, subject, body, html)
+    domain = box.email.rsplit("@", 1)[-1] if "@" in box.email else None
+    header_id = make_msgid(domain=domain)
+    raw = compose(user.name, box.email, to_name, to, subject, body, html,
+                  header_id=header_id, reply_to_id=reply_to_id)
+    request = {"raw": raw}
+    if thread_id:
+        request["threadId"] = thread_id
     try:
-        response = httpx.post(SEND_URL, json={"raw": raw}, timeout=30.0,
+        response = httpx.post(SEND_URL, json=request, timeout=30.0,
                               headers={"Authorization": "Bearer " + token})
     except httpx.HTTPError as error:
         # Whether it left is not known. Saying so beats guessing either way.
@@ -459,4 +481,6 @@ def send(session: Session, user: User, to: str, to_name: Optional[str],
     box.last_error = None
     session.add(box)
     session.commit()
-    return {"from": box.email, "id": response.json().get("id")}
+    answer = response.json()
+    return {"from": box.email, "id": answer.get("id"),
+            "thread": answer.get("threadId"), "header_id": header_id}

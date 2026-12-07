@@ -4,15 +4,19 @@ Every address here belongs to a real company found on the map, so nothing
 leaves this machine on its own. The app drafts the mail; a person reads it,
 decides, and sends it, one mail and one named recipient at a time.
 
-It can go two ways. A user who connected their own mailbox sends from the deal,
-and the mail leaves from their address through their own provider
-(`mailbox.py`). A user who did not copies it, sends it from their own mail
-program, and logs that here. There is no shared sender and no bulk send.
+A mail only leaves from the deal, from the mailbox of whoever presses Send,
+through their own provider (`mailbox.py`). There is no shared sender, no bulk
+send, and no way to log a mail sent somewhere else.
+
+A deal gets three mails at most while nobody answers: the first one, then two
+follow-ups as replies in the same thread, each written ahead and each sent by
+a person on or after its planned day. After the last one comes the call. A
+deal that moves past Contacted, because they answered, stops the follow-ups.
 """
 
 import os
 import threading
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -23,10 +27,10 @@ from .. import (after_push, config, mail_design, mailbox, outreach, settings_sto
                visibility)
 from ..auth import current_user
 from ..db import get_session
-from ..models import Company, Contact, Deal, MailDraft, Mailbox, Note, User
-from ..outreach import draft_for
+from ..models import Company, Contact, Deal, MailDraft, Mailbox, Note, SentMail, User
+from ..outreach import draft_for, follow_up_for
 from ..serializers import deal_mrr
-from .deals import apply_standard_step, log_stage_event
+from .deals import log_stage_event
 
 router = APIRouter(prefix="/api", tags=["mail"])
 
@@ -50,8 +54,22 @@ def _contact_for(session: Session, company_id: int,
     return contacts[0] if contacts else None
 
 
+def _history(session: Session, deal_id: int) -> list:
+    """What already went for this deal, oldest first."""
+    return list(session.exec(select(SentMail).where(SentMail.deal_id == deal_id)
+                             .order_by(SentMail.step, SentMail.sent_at)).all())
+
+
+def _stopped(deal: Deal, draft: Optional[MailDraft]) -> bool:
+    """A follow-up is for somebody who has not answered. Once the deal has
+    moved past Contacted, there is nothing left to follow up."""
+    return bool(draft and draft.step and draft.status == "draft"
+                and deal.stage not in config.PRE_ENGAGEMENT_STAGES)
+
+
 def _row(deal: Deal, company: Company, owner: Optional[User],
-         contact: Optional[Contact], draft: Optional[MailDraft]) -> dict:
+         contact: Optional[Contact], draft: Optional[MailDraft],
+         history: Optional[list] = None) -> dict:
     return {
         "deal_id": deal.id,
         "company_id": company.id,
@@ -86,6 +104,16 @@ def _row(deal: Deal, company: Company, owner: Optional[User],
         "sent_at": draft.sent_at.isoformat() if draft and draft.sent_at else None,
         "sent_from": getattr(draft, "sent_from", None) if draft else None,
         "skipped_reason": draft.skipped_reason if draft else None,
+        # Which of the three mails this is: 0 the first, then the follow-ups.
+        "step": draft.step if draft else 0,
+        "follow_ups": len(config.FOLLOW_UP_DAYS),
+        "due_on": draft.due_on.isoformat() if draft and draft.due_on else None,
+        "stopped": _stopped(deal, draft),
+        "history": [{
+            "step": sent.step, "subject": sent.subject, "body": sent.body,
+            "to_email": sent.to_email, "sent_from": sent.sent_from,
+            "sent_at": sent.sent_at.isoformat() if sent.sent_at else None,
+        } for sent in (history or [])],
     }
 
 
@@ -144,13 +172,28 @@ def _write_draft(session: Session, deal: Deal, company: Company,
 
     contact = _contact_for(session, company.id, deal)
     owner = session.get(User, deal.owner_id) if deal.owner_id else user
-    subject, body, written_by = draft_for(company, deal, contact, owner)
+    earlier = _history(session, deal.id) if draft is not None and draft.step else []
+    if earlier:
+        # Signed by whoever sent the first mail, to the address it went to:
+        # a follow-up from somebody else reads as a different conversation.
+        first = earlier[0]
+        signer = session.get(User, first.sent_by_id) if first.sent_by_id else None
+        subject, body, written_by = follow_up_for(
+            company, deal, contact, signer or owner, draft.step,
+            [(sent.step, sent.subject, sent.body) for sent in earlier])
+    else:
+        subject, body, written_by = draft_for(company, deal, contact, owner)
 
     if draft is None:
         draft = MailDraft(deal_id=deal.id, company_id=company.id)
         session.add(draft)
-    draft.to_name = contact.name if contact else None
-    draft.to_email = contact.email if contact else None
+    if earlier:
+        # The name stays as it was on the first mail; the address is where
+        # that mail actually went.
+        draft.to_email = earlier[0].to_email or (contact.email if contact else None)
+    else:
+        draft.to_name = contact.name if contact else None
+        draft.to_email = contact.email if contact else None
     draft.subject = subject
     draft.body = body
     draft.written_by = written_by
@@ -215,7 +258,8 @@ def one_mail(deal_id: int, session: Session = Depends(get_session),
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal_id)).first()
     return _row(deal, company, session.get(User, deal.owner_id) if deal.owner_id else None,
-                _contact_for(session, company.id, deal), draft)
+                _contact_for(session, company.id, deal), draft,
+                _history(session, deal.id))
 
 
 @router.post("/mail/{deal_id}/draft")
@@ -278,23 +322,38 @@ def edit_draft(deal_id: int, payload: DraftPatch,
                 _contact_for(session, company.id, deal), draft)
 
 
-def _log_sent(session: Session, deal: Deal, draft: MailDraft, user: User,
-              sent_from: Optional[str] = None, message_id: Optional[str] = None):
-    """What the pipeline needs to know once a mail has gone, however it went:
-    the draft is closed, the touch is on the deal, and a lead that has been
-    written to is contacted and picks up the step that goes with that."""
-    now = _utcnow()
-    draft.status = "sent"
-    draft.sent_at = now
-    draft.updated_at = now
-    draft.sent_from = sent_from
-    draft.sent_by_id = user.id
-    draft.message_id = message_id
+def _plan_next(deal: Deal, sent_step: int) -> None:
+    """After a mail: the next follow-up, or after the last one the call. A step
+    the rep wrote themselves stays, as it does on a stage change."""
+    current = (deal.next_action or "").strip()
+    if current and current not in config.STANDARD_STEPS:
+        return
+    if sent_step < len(config.FOLLOW_UP_DAYS):
+        deal.next_action = config.FOLLOW_UP_STEPS[sent_step]
+        deal.next_action_date = date.today() + timedelta(days=config.FOLLOW_UP_DAYS[sent_step])
+    else:
+        deal.next_action = config.STAGE_NEXT_STEP["contacted"]["step"]
+        deal.next_action_date = date.today() + timedelta(days=config.FOLLOW_UP_CALL_DAYS)
 
+
+def _log_sent(session: Session, deal: Deal, draft: MailDraft, user: User,
+              sent: dict) -> bool:
+    """What the pipeline needs to know once a mail has gone: the mail is kept,
+    the touch is on the deal, a lead that has been written to is contacted,
+    and the next mail or the call is planned. Returns True when the draft row
+    has become the next follow-up, which still has to be written."""
+    now = _utcnow()
+    step = draft.step or 0
+    session.add(SentMail(
+        deal_id=deal.id, step=step, to_email=draft.to_email,
+        subject=draft.subject, body=draft.body, sent_at=now,
+        sent_from=sent.get("from"), sent_by_id=user.id,
+        provider_id=sent.get("id"), thread_id=sent.get("thread"),
+        header_id=sent.get("header_id")))
     session.add(Note(
         deal_id=deal.id, user_id=user.id, kind="email",
-        body="Cold mail sent"
-             + (" from " + sent_from if sent_from else "")
+        body=("Cold mail" if step == 0 else "Follow-up " + str(step)) + " sent"
+             + (" from " + sent["from"] if sent.get("from") else "")
              + " to " + (draft.to_email or "the contact")
              + ': "' + draft.subject + '"',
     ))
@@ -304,10 +363,36 @@ def _log_sent(session: Session, deal: Deal, draft: MailDraft, user: User,
         log_stage_event(session, deal, deal.stage, "contacted", user.id)
         deal.stage = "contacted"
         deal.stage_changed_at = now
-        apply_standard_step(deal, "contacted", {})
+
+    # Nobody has answered yet as long as the deal is still at Contacted, so
+    # the cadence goes on. Anywhere else (nurture, say) this was a one-off.
+    more = (deal.stage in config.PRE_ENGAGEMENT_STAGES
+            and step < len(config.FOLLOW_UP_DAYS))
+    if deal.stage in config.PRE_ENGAGEMENT_STAGES:
+        _plan_next(deal, step)
+    if more:
+        draft.step = step + 1
+        draft.status = "draft"
+        draft.subject = ""
+        draft.body = ""
+        draft.edited = False
+        draft.due_on = date.today() + timedelta(days=config.FOLLOW_UP_DAYS[step])
+        draft.sent_at = None
+        draft.sent_from = None
+        draft.sent_by_id = None
+        draft.message_id = None
+    else:
+        draft.status = "sent"
+        draft.sent_at = now
+        draft.sent_from = sent.get("from")
+        draft.sent_by_id = user.id
+        draft.message_id = sent.get("id")
+        draft.due_on = None
+    draft.updated_at = now
     deal.updated_at = now
     session.commit()
     session.refresh(draft)
+    return more
 
 
 class SendIn(BaseModel):
@@ -364,6 +449,9 @@ def send_mail(deal_id: int, payload: SendIn,
     if draft.status == "skipped":
         raise HTTPException(status_code=400, detail="This one is marked as not "
                             "to be written to. Draft it again first.")
+    if _stopped(deal, draft):
+        raise HTTPException(status_code=400, detail="This deal has moved past "
+                            "Contacted, so the follow-ups stop here.")
 
     # What is on the screen is what goes, including edits not saved yet.
     data = payload.dict(exclude_unset=True)
@@ -396,8 +484,15 @@ def send_mail(deal_id: int, payload: SendIn,
             raise HTTPException(status_code=409, detail="This mail is already "
                                 "being sent.")
         _sending.add(deal.id)
+    # A follow-up answers in the first mail's thread.
+    first = None
+    if draft.step:
+        first = session.exec(select(SentMail).where(SentMail.deal_id == deal.id)
+                             .order_by(SentMail.step, SentMail.sent_at)).first()
     try:
-        sent = mailbox.send(session, user, to, name, draft.subject, text, html)
+        sent = mailbox.send(session, user, to, name, draft.subject, text, html,
+                            thread_id=first.thread_id if first else None,
+                            reply_to_id=first.header_id if first else None)
     except mailbox.MailboxError as problem:
         raise HTTPException(status_code=400, detail=str(problem))
     finally:
@@ -405,9 +500,13 @@ def send_mail(deal_id: int, payload: SendIn,
             _sending.discard(deal.id)
 
     draft.to_email = to
-    _log_sent(session, deal, draft, user, sent["from"], sent["id"])
+    if _log_sent(session, deal, draft, user, sent):
+        # The next follow-up is written now, in the background, so it is
+        # ready on the day it is planned for.
+        after_push.write_mail(deal.id, user.id)
     row = _row(deal, company, session.get(User, deal.owner_id) if deal.owner_id else None,
-               _contact_for(session, company.id, deal), draft)
+               _contact_for(session, company.id, deal), draft,
+               _history(session, deal.id))
     row["sent_from"] = sent["from"]
     return row
 

@@ -249,7 +249,15 @@ STAGE_NEXT_STEP = {
     "lost": {"step": "Log why we lost", "days": 1},
     "nurture": {"step": None, "days": None},
 }
-STANDARD_STEPS = {v["step"] for v in STAGE_NEXT_STEP.values() if v["step"]}
+# What follows the first mail while nobody has answered: two short follow-ups,
+# each a reply in the same thread and each sent by a person, and only then the
+# call (Dries, 2026-12-07). Days count from the mail before, so the follow-ups
+# land on day 3 and day 7 and the call on day 10.
+FOLLOW_UP_DAYS = [3, 4]
+FOLLOW_UP_STEPS = ["Send follow-up mail 1", "Send follow-up mail 2"]
+FOLLOW_UP_CALL_DAYS = 3
+STANDARD_STEPS = ({v["step"] for v in STAGE_NEXT_STEP.values() if v["step"]}
+                  | set(FOLLOW_UP_STEPS))
 STAGE_HINT = {s["key"]: s.get("hint", "") for s in ALL_STAGES}
 
 # Nobody at these stages has shown us anything yet. Named here rather than

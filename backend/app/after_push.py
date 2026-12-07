@@ -101,3 +101,33 @@ def schedule(deal_id: int, user_id: int, fit: Optional[int] = None,
     except Exception:           # noqa: BLE001 - the pool is shutting down
         with _lock:
             _busy.discard(deal_id)
+
+
+def _write(deal_id: int, user_id: int) -> None:
+    try:
+        with Session(engine) as session:
+            deal = session.get(Deal, deal_id)
+            company = session.get(Company, deal.company_id) if deal else None
+            user = session.get(User, user_id)
+            if deal is None or company is None or user is None:
+                return
+            from .api.mail import _write_draft
+            _step("follow-up", company.name,
+                  lambda: _write_draft(session, deal, company, user, force=False))
+    except Exception as error:      # noqa: BLE001
+        print("[after-push] " + type(error).__name__ + ": " + str(error)[:160])
+    finally:
+        with _lock:
+            _busy.discard(deal_id)
+
+
+def write_mail(deal_id: int, user_id: int) -> None:
+    """The next follow-up, written behind the Send that made it due. Same pool
+    and the same "being written" flag as the first mail after a push."""
+    with _lock:
+        _busy.add(deal_id)
+    try:
+        _pool.submit(_write, deal_id, user_id)
+    except Exception:           # noqa: BLE001 - the pool is shutting down
+        with _lock:
+            _busy.discard(deal_id)
