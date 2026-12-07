@@ -310,20 +310,6 @@ def _log_sent(session: Session, deal: Deal, draft: MailDraft, user: User,
     session.refresh(draft)
 
 
-@router.post("/mail/{deal_id}/sent")
-def mark_sent(deal_id: int, session: Session = Depends(get_session),
-              user: User = Depends(current_user)):
-    """The rep sent it from their own mail program; this records it."""
-    deal, company = _deal_and_company(session, deal_id, user)
-    draft = session.exec(
-        select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
-    if draft is None or not draft.subject:
-        raise HTTPException(status_code=400, detail="Nothing drafted yet")
-    _log_sent(session, deal, draft, user)
-    return _row(deal, company, session.get(User, deal.owner_id) if deal.owner_id else None,
-                _contact_for(session, company.id, deal), draft)
-
-
 class SendIn(BaseModel):
     subject: Optional[str] = None
     body: Optional[str] = None
@@ -341,7 +327,7 @@ def render_mail(deal_id: int, payload: SendIn,
                 user: User = Depends(current_user)):
     """The mail as the prospect will get it, from the text in the editor now
     and signed by whoever is looking: the person who would press Send. For the
-    preview, and for the mail program when no mailbox is connected."""
+    preview."""
     deal, company = _deal_and_company(session, deal_id, user)
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal.id)).first()

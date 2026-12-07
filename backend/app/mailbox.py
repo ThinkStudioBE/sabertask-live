@@ -355,7 +355,18 @@ def status(session: Session, user: User) -> dict:
         "domains": config.MAILBOX_DOMAINS,
         # Whether this user's own sign-in address is one they could connect.
         "own_address": allowed(user.email, user),
+        # Whether this account can send at all. Mail to prospects leaves from
+        # a company mailbox, so an account that signs in from elsewhere (the
+        # people who built this, say) is told to sign in as itself instead.
+        "can_connect": configured() and _company_address(user.email),
     }
+
+
+def _company_address(address: str) -> bool:
+    address = (address or "").strip().lower()
+    if not config.MAILBOX_DOMAINS:
+        return "@" in address
+    return "@" in address and address.rsplit("@", 1)[1] in config.MAILBOX_DOMAINS
 
 
 # ----------------------------------------------------------------- send ---
