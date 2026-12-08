@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from .. import config, hubspot_sync, visibility
+from .. import cadence, config, hubspot_sync, visibility
 from ..auth import current_user, is_admin
 from ..db import get_session
 from ..models import (Client, Company, Contact, Deal, Lead, MailDraft, Note, SentMail,
@@ -132,14 +132,11 @@ def list_deals(
     # Which deals have a cold mail written and still waiting to go out. The mail
     # lives on the deal now, so the board has to be able to say so without
     # anybody opening every card.
-    # A follow-up counts from its planned day on, and only while the deal has
-    # not moved past Contacted: a mail for next week is not waiting today.
     stage_of = {d.id: d.stage for d in deals}
+    today = date.today()
     waiting = {d.deal_id for d in session.exec(
         select(MailDraft).where(MailDraft.status == "draft")).all()
-        if d.subject and (not d.step or (
-            stage_of.get(d.deal_id) in config.PRE_ENGAGEMENT_STAGES
-            and (d.due_on is None or d.due_on <= date.today())))}
+        if cadence.waiting(d, stage_of.get(d.deal_id, ""), today)}
 
     stages = {s for s in stage.split(",") if s}
     segments = {s for s in segment.split(",") if s}

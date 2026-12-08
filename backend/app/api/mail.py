@@ -538,6 +538,86 @@ def render_mail(deal_id: int, payload: SendIn,
                    (contact.email if contact else None))}
 
 
+class Refused(Exception):
+    """Why a mail cannot go, in words for whoever asked it to."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def can_go(deal: Deal, draft: Optional[MailDraft], sender: User) -> None:
+    """Everything that must hold before a mail leaves, whoever asks for it:
+    somebody pressing Send now, an automatic follow-up later. Raises Refused."""
+    if draft is None or not draft.subject:
+        raise Refused("Nothing drafted yet")
+    if draft.status == "sent":
+        raise Refused("That mail has already gone out")
+    if draft.status == "skipped":
+        raise Refused("This one is marked as not to be written to. Draft it "
+                      "again first.")
+    if _stopped(deal, draft):
+        raise Refused("This deal has moved past Contacted, so the follow-ups "
+                      "stop here.")
+    # A prospect books the call through the button under the mail, always, and
+    # the text says so. Without a booking page there is no button, and the
+    # mail would point at nothing.
+    if not tracking.booking_page(sender):
+        raise Refused("Add your booking page under Settings first: every mail "
+                      "sends the prospect there to book the call.")
+
+
+def deliver(session: Session, deal: Deal, company: Company, draft: MailDraft,
+            sender: User) -> dict:
+    """Sends the draft as it stands, from the sender's own mailbox, and does
+    the bookkeeping after. The one way a mail leaves: the Send button takes
+    it, and an automatic follow-up would take it too, so the checks in can_go
+    and the cadence after a send are the same either way. Raises Refused."""
+    can_go(deal, draft, sender)
+    contact = _contact_for(session, company.id, deal)
+    to = draft.to_email or (contact.email if contact else None)
+    if not to:
+        raise Refused("This prospect has no mailbox on file, so there is "
+                      "nowhere to send it.")
+    name = draft.to_name or (contact.name if contact else None)
+
+    # The letter as it goes out: the text, signed by the sender.
+    box = session.get(Mailbox, sender.id)
+    html, text, _card = mail_design.render(
+        session, sender, box.email if box else sender.email, draft.subject,
+        draft.body, _language(company), deal.id)
+
+    with _sending_lock:
+        if deal.id in _sending:
+            raise Refused("This mail is already being sent.", 409)
+        _sending.add(deal.id)
+    # A follow-up answers the first mail. Its Gmail thread only exists in the
+    # mailbox that sent it, so another sender joins by Message-ID alone.
+    first = None
+    if draft.step:
+        first = session.exec(select(SentMail).where(SentMail.deal_id == deal.id)
+                             .order_by(SentMail.step, SentMail.sent_at)).first()
+    same_box = bool(first and first.sent_by_id == sender.id and (
+        box is None or not first.sent_from
+        or first.sent_from.lower() == box.email.lower()))
+    try:
+        sent = mailbox.send(session, sender, to, name, draft.subject, text, html,
+                            thread_id=first.thread_id if same_box else None,
+                            reply_to_id=first.header_id if first else None)
+    except mailbox.MailboxError as problem:
+        raise Refused(str(problem))
+    finally:
+        with _sending_lock:
+            _sending.discard(deal.id)
+
+    draft.to_email = to
+    if _log_sent(session, deal, draft, sender, sent):
+        # The next follow-up is written now, in the background, so it is
+        # ready on the day it is planned for.
+        after_push.write_mail(deal.id, sender.id)
+    return sent
+
+
 @router.post("/mail/{deal_id}/send")
 def send_mail(deal_id: int, payload: SendIn,
               session: Session = Depends(get_session),
@@ -551,76 +631,27 @@ def send_mail(deal_id: int, payload: SendIn,
     deal, company = _deal_and_company(session, deal_id, user)
     draft = session.exec(
         select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
-    if draft is None or not draft.subject:
-        raise HTTPException(status_code=400, detail="Nothing drafted yet")
-    if draft.status == "sent":
-        raise HTTPException(status_code=400, detail="That mail has already gone out")
-    if draft.status == "skipped":
-        raise HTTPException(status_code=400, detail="This one is marked as not "
-                            "to be written to. Draft it again first.")
-    if _stopped(deal, draft):
-        raise HTTPException(status_code=400, detail="This deal has moved past "
-                            "Contacted, so the follow-ups stop here.")
-    # A prospect books the call through the button under the mail, always, and
-    # the text says so. Without a booking page there is no button, and the
-    # mail would point at nothing.
-    if not tracking.booking_page(user):
-        raise HTTPException(status_code=400, detail="Add your booking page under "
-                            "Settings first: every mail sends the prospect there "
-                            "to book the call.")
-
-    # What is on the screen is what goes, including edits not saved yet.
-    data = payload.dict(exclude_unset=True)
-    changed = False
-    for field in ("subject", "body"):
-        value = data.get(field)
-        if value is not None and value != getattr(draft, field):
-            setattr(draft, field, value)
-            changed = True
-    if changed:
-        draft.edited = True
-        draft.written_by = "rep"
-        draft.updated_at = _utcnow()
-        session.commit()
-
-    contact = _contact_for(session, company.id, deal)
-    to = draft.to_email or (contact.email if contact else None)
-    if not to:
-        raise HTTPException(status_code=400, detail="This prospect has no "
-                            "mailbox on file, so there is nowhere to send it.")
-    name = draft.to_name or (contact.name if contact else None)
-
-    # The letter as it goes out: the text, signed by whoever pressed Send.
-    box = session.get(Mailbox, user.id)
-    html, text, _card = mail_design.render(
-        session, user, box.email if box else user.email, draft.subject, draft.body,
-        _language(company), deal.id)
-
-    with _sending_lock:
-        if deal.id in _sending:
-            raise HTTPException(status_code=409, detail="This mail is already "
-                                "being sent.")
-        _sending.add(deal.id)
-    # A follow-up answers in the first mail's thread.
-    first = None
-    if draft.step:
-        first = session.exec(select(SentMail).where(SentMail.deal_id == deal.id)
-                             .order_by(SentMail.step, SentMail.sent_at)).first()
     try:
-        sent = mailbox.send(session, user, to, name, draft.subject, text, html,
-                            thread_id=first.thread_id if first else None,
-                            reply_to_id=first.header_id if first else None)
-    except mailbox.MailboxError as problem:
-        raise HTTPException(status_code=400, detail=str(problem))
-    finally:
-        with _sending_lock:
-            _sending.discard(deal.id)
+        can_go(deal, draft, user)
 
-    draft.to_email = to
-    if _log_sent(session, deal, draft, user, sent):
-        # The next follow-up is written now, in the background, so it is
-        # ready on the day it is planned for.
-        after_push.write_mail(deal.id, user.id)
+        # What is on the screen is what goes, including edits not saved yet.
+        data = payload.dict(exclude_unset=True)
+        changed = False
+        for field in ("subject", "body"):
+            value = data.get(field)
+            if value is not None and value != getattr(draft, field):
+                setattr(draft, field, value)
+                changed = True
+        if changed:
+            draft.edited = True
+            draft.written_by = "rep"
+            draft.updated_at = _utcnow()
+            session.commit()
+
+        sent = deliver(session, deal, company, draft, user)
+    except Refused as refused:
+        raise HTTPException(status_code=refused.status, detail=str(refused))
+
     row = _row(deal, company, session.get(User, deal.owner_id) if deal.owner_id else None,
                _contact_for(session, company.id, deal), draft,
                _history(session, deal.id))
