@@ -79,7 +79,7 @@ def _greeting(contact_name: Optional[str]) -> str:
 def facts_for(company, deal, contact, rep) -> dict:
     """Everything either drafter is allowed to use. Nothing is invented here."""
     seats = total_seats(deal)
-    return {
+    facts = {
         "company": company.name,
         "city": company.city or "",
         "country": settings_store.country_label(company.country or "", company.country or ""),
@@ -103,6 +103,11 @@ def facts_for(company, deal, contact, rep) -> dict:
                      or config.language_for(company.country, company.city)),
         "angle": INDUSTRY_ANGLE.get(company.segment, ""),
     }
+    # The button under the mail, in the mail's own language: the text points
+    # at it by name, so the two have to say the same thing.
+    facts["book_label"] = config.CTA_LABELS.get(
+        facts["language"], config.CTA_LABELS["English"])[0]
+    return facts
 
 
 # ------------------------------------------------------------- the template ---
@@ -136,13 +141,28 @@ def template_draft(facts: dict) -> Tuple[str, str]:
         "re-keyed on a Friday afternoon.\n\n"
         "Teams your size usually start on one branch, around " + str(facts["seats"])
         + " users, with a " + str(facts["trial_days"]) + "-day trial on the full "
-        "product. Worth twenty minutes?\n\n"
+        "product. Worth twenty minutes? Pick a moment that suits you with the \""
+        + facts["book_label"] + "\" button below.\n\n"
         + facts["rep_name"] + "\n" + facts["rep_title"] + " | " + config.BRAND
     )
     return subject, body
 
 
 # ---------------------------------------------------------------- via Claude ---
+
+# Dries, 2026-12-08: a prospect books the call through the button, always. A
+# mail that says "reply with a day and an hour" starts a round of mails about
+# diaries, which is the work the booking page is there to take away.
+BOOKING_RULE = (
+    "How a meeting gets made. Under the mail sits a button, its label given in "
+    "the facts, that opens the sender's calendar: the prospect picks a time "
+    "there themselves. That button is the only way to a meeting. So when you "
+    "ask for the twenty minutes, point at that button: name it by its label, "
+    "in quotes, exactly as given, and say it is below the mail. Never ask them "
+    "to reply with a day, a time, a week or when it suits them, never offer to "
+    "send an invite or to propose times, never ask whether you may call them, "
+    "and never write a link or a web address yourself."
+)
 
 SYSTEM = (
     "You write first-contact sales emails for Sabertask, which sells field "
@@ -170,6 +190,7 @@ SYSTEM = (
     "no exclamation marks, no 'I hope this finds you well', no 'revolutionise', "
     "no 'solution'. Ask for twenty minutes, not for a yes. Invent nothing: if a "
     "number is not in the facts, leave it out.\n\n"
+    + BOOKING_RULE + "\n\n"
     "The subject line: under eight words, and never built on the headcount. Do "
     "not begin it with a figure, and avoid the 'N cleaners, one record of the "
     "work' shape: every company on this desk has a crew and a city, so those "
@@ -255,7 +276,7 @@ def _fact_lines(facts: dict) -> list:
         # First line, because it decides every other one.
         "Write in: " + facts["language"],
         "Company: " + facts["company"],
-        "Industry: " + facts["segment_label"],
+        "Industry: " + (facts["segment_label"] or "not known, do not guess"),
         "Where: " + (facts["city"] + ", " if facts["city"] else "") + facts["country"],
         "People in the field: " + str(facts["field_staff"]),
         "Sites served: " + str(facts["sites"]),
@@ -268,6 +289,7 @@ def _fact_lines(facts: dict) -> list:
                           else "a shared mailbox, not a person"),
         "Seats we would start with: " + str(facts["seats"]),
         "Sender: " + facts["rep_name"] + ", " + facts["rep_title"],
+        "Booking button under the mail: \"" + facts["book_label"] + "\"",
     ]
 
 
@@ -327,13 +349,15 @@ FOLLOW_UP_SYSTEM = (
     "on its own line. No bullet lists, no bold, no exclamation marks. Invent "
     "nothing: no figures, customers or results that are not in the facts. End "
     "with the sender's first and last name only.\n\n"
+    + BOOKING_RULE + "\n\n"
     "Follow-up 1: under 80 words. Add one new, concrete thing the first mail did "
     "not say, true of every company in their sector (for example what the "
     "office sees the same afternoon, or the invoice made from the work as it was "
-    "logged), and ask again for twenty minutes, with an easy way to answer.\n"
+    "logged), and ask again for twenty minutes, booked with the button.\n"
     "Follow-up 2, the last one: under 60 words. Say plainly that this is the "
-    "last mail for now, make it easy to say no or to name a better moment, and "
-    "leave the door open without pressure."
+    "last mail for now: if it is not for this year, no answer is needed, and "
+    "if it is, the button below is all it takes. Leave the door open without "
+    "pressure."
 )
 
 
@@ -345,15 +369,16 @@ def template_follow_up(facts: dict, step: int) -> str:
             "and the invoice is made from exactly that, so nothing is typed "
             "twice and a client who disputes a visit gets the proof straight "
             "away.\n\n"
-            "Twenty minutes on one of your own sites would show it best. Reply "
-            "with a day that suits you and I will send an invite."
+            "Twenty minutes on one of your own sites would show it best. Pick "
+            "a moment that suits you with the \"" + facts["book_label"]
+            + "\" button below."
         )
     else:
         middle = (
             "I have written twice, so this is my last mail for now. If planning "
             "and proof of work for your crews is not on the agenda this year, no "
-            "answer is needed. If it is, one line with a good week is enough and "
-            "I will keep twenty minutes free."
+            "answer is needed. If it is, the \"" + facts["book_label"]
+            + "\" button below opens my calendar."
         )
     return "Hi " + facts["greeting"] + ",\n\n" + middle + "\n\n" + facts["rep_name"]
 

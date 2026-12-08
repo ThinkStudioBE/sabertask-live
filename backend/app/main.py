@@ -57,6 +57,12 @@ def startup():
             booking.tasks_once(session)
     except Exception as error:  # noqa: BLE001 - a task is not worth a failed boot
         print("[booking] tasks not made: " + type(error).__name__ + ": " + str(error)[:120])
+    # Open drafts from before the booking rule, written again once.
+    try:
+        from .api import mail as mail_api
+        mail_api.rewrite_for_booking_once()
+    except Exception as error:  # noqa: BLE001
+        print("[mail] rewrite not started: " + type(error).__name__)
     # Idle until a row in the settings table tells it to work.
     webfinder.start()
 

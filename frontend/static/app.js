@@ -1279,6 +1279,13 @@ function afterMail() {
   load();
 }
 
+/* Whether a mail of mine carries the booking button: my own page, or the
+   house page when there is one. Send waits for it. */
+function canBook() {
+  var me = (state.meta && state.meta.me) || {};
+  return !!(me.can_book || me.booking_url);
+}
+
 /* "First mail", "Follow-up 1", "Follow-up 2": what the rep calls them. */
 function mailName(step) {
   return step ? 'Follow-up ' + step : 'First mail';
@@ -1416,7 +1423,12 @@ function mailEditor(row) {
   }
   if (row.subject && row.status !== 'sent') {
     html += '<button class="btn sm" data-act="mail-save">Save edits</button>';
-    if (box.connected) {
+    if (box.connected && !canBook()) {
+      // Every mail sends the prospect to a booking page, and the text says so.
+      // Without one the mail would point at a button that is not there.
+      html += '<button class="btn primary sm" data-act="setup-open" data-panel="booking">'
+        + 'Add your booking page to send</button>';
+    } else if (box.connected) {
       html += '<button class="btn primary sm" data-act="mail-send"'
         + (row.to_email ? '' : ' disabled title="No mailbox on file for this prospect"')
         + '>Send</button>';
@@ -1433,10 +1445,11 @@ function mailEditor(row) {
       ? 'Sent from ' + esc(row.sent_from) + '. The reply comes back to that mailbox.'
       : 'Sent and logged on the deal.') + '</div>';
   } else if (box.connected) {
-    if (!((state.meta && state.meta.me) || {}).booking_url) {
-      html += '<div class="hs-warn" style="margin:0 0 10px">Your mail goes out without '
-        + 'the Book a discovery call button: there is no booking page of yours yet. '
-        + '<a href="#settings" data-act="setup-open" data-panel="booking">Add it under Settings</a>.</div>';
+    if (!canBook()) {
+      html += '<div class="hs-warn" style="margin:0 0 10px">A prospect books the call '
+        + 'through the button under your mail, so a mail only goes once there is a '
+        + 'booking page of yours. <a href="#settings" data-act="setup-open" '
+        + 'data-panel="booking">Add it under Settings</a>: one link, once.</div>';
     }
     html += '<div class="mail-note">Send leaves from your own mailbox, '
       + esc(box.email) + ': it is in your Sent folder and the reply comes back '

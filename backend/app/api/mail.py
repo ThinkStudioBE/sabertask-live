@@ -14,6 +14,7 @@ a person on or after its planned day. After the last one comes the call. A
 deal that moves past Contacted, because they answered, stops the follow-ups.
 """
 
+import json
 import os
 import threading
 from datetime import date, datetime, timedelta
@@ -26,8 +27,9 @@ from sqlmodel import Session, select
 from .. import (after_push, config, mail_design, mailbox, outreach, settings_store,
                tracking, visibility)
 from ..auth import current_user
-from ..db import get_session
-from ..models import Company, Contact, Deal, MailDraft, Mailbox, Note, SentMail, User
+from ..db import engine, get_session
+from ..models import (AppSetting, Company, Contact, Deal, MailDraft, Mailbox, Note,
+                      SentMail, User)
 from ..outreach import draft_for, follow_up_for
 from ..serializers import deal_mrr
 from .deals import log_stage_event
@@ -167,13 +169,10 @@ def list_mail(scope: str = "team", segment: str = "", status: str = "",
     }
 
 
-def _write_draft(session: Session, deal: Deal, company: Company,
-                 user: User, force: bool) -> MailDraft:
-    draft = session.exec(
-        select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
-    if draft is not None and draft.subject and not force:
-        return draft
-
+def _compose(session: Session, deal: Deal, company: Company,
+             user: Optional[User], draft: Optional[MailDraft]):
+    """(subject, body, written_by, earlier, contact) for the mail this deal
+    is at: the first one, or the follow-up the draft row has become."""
     contact = _contact_for(session, company.id, deal)
     owner = session.get(User, deal.owner_id) if deal.owner_id else user
     earlier = _history(session, deal.id) if draft is not None and draft.step else []
@@ -187,6 +186,18 @@ def _write_draft(session: Session, deal: Deal, company: Company,
             [(sent.step, sent.subject, sent.body) for sent in earlier])
     else:
         subject, body, written_by = draft_for(company, deal, contact, owner)
+    return subject, body, written_by, earlier, contact
+
+
+def _write_draft(session: Session, deal: Deal, company: Company,
+                 user: User, force: bool) -> MailDraft:
+    draft = session.exec(
+        select(MailDraft).where(MailDraft.deal_id == deal.id)).first()
+    if draft is not None and draft.subject and not force:
+        return draft
+
+    subject, body, written_by, earlier, contact = _compose(
+        session, deal, company, user, draft)
 
     if draft is None:
         draft = MailDraft(deal_id=deal.id, company_id=company.id)
@@ -211,6 +222,95 @@ def _write_draft(session: Session, deal: Deal, company: Company,
     session.commit()
     session.refresh(draft)
     return draft
+
+
+# ------------------------------------------------- the booking rule, once ---
+# Drafts written before 2026-12-08 ask the prospect to answer with a day and an
+# hour, or "could we take twenty minutes?", which comes to the same. Since then
+# a prospect books through the button, always (outreach.BOOKING_RULE). The open
+# drafts are written again once, in the background, by the model that wrote
+# them. A draft a rep edited is theirs and stays, and a draft is only replaced
+# by one Claude wrote: the plain template only speaks English.
+REWRITE_KEY = "drafts_booking_rule_v1"
+
+
+def rewrite_for_booking_once() -> None:
+    threading.Thread(target=_rewrite_old_drafts, daemon=True,
+                     name="rewrite-drafts").start()
+
+
+def _rewrite_old_drafts() -> None:
+    try:
+        # The line between old and new drafts is the moment the rule first
+        # started here, kept in the settings table, so a restart halfway does
+        # not write the new ones over again.
+        with Session(engine) as session:
+            mark = session.get(AppSetting, REWRITE_KEY)
+            if mark is None:
+                mark = AppSetting(key=REWRITE_KEY, updated_at=_utcnow(), value=json.dumps(
+                    {"before": _utcnow().isoformat(), "done": False}))
+                session.add(mark)
+                session.commit()
+            state = json.loads(mark.value or "{}")
+            if state.get("done") or "before" not in state:
+                return
+            before = datetime.fromisoformat(state["before"])
+            deal_ids = [draft.deal_id for draft in session.exec(
+                select(MailDraft).where(
+                    MailDraft.status == "draft", MailDraft.edited == False,  # noqa: E712
+                    MailDraft.subject != "", MailDraft.updated_at < before))]
+        done = left = 0
+        for deal_id in deal_ids:
+            try:
+                ok = _rewrite_one(deal_id)
+            except Exception as error:  # noqa: BLE001 - the next one still gets its turn
+                print("[mail] rewrite of deal %s: %s" % (deal_id, type(error).__name__))
+                ok = False
+            done += ok
+            left += not ok
+        if deal_ids:
+            print("[mail] booking rule: %d drafts dealt with, %d left for the next start"
+                  % (done, left))
+        if not left:
+            with Session(engine) as session:
+                mark = session.get(AppSetting, REWRITE_KEY)
+                state["done"] = True
+                state["rewritten"] = done
+                mark.value = json.dumps(state)
+                mark.updated_at = _utcnow()
+                session.add(mark)
+                session.commit()
+    except Exception as error:  # noqa: BLE001 - never worth a failed boot
+        print("[mail] booking-rule rewrite stopped: " + type(error).__name__)
+
+
+def _rewrite_one(deal_id: int) -> bool:
+    """True when this draft needs nothing more: written again, or no longer an
+    open, untouched draft. False when Claude could not write it, so the next
+    start tries again."""
+    with Session(engine) as session:
+        draft = session.exec(select(MailDraft).where(MailDraft.deal_id == deal_id)).first()
+        deal = session.get(Deal, deal_id)
+        company = session.get(Company, deal.company_id) if deal else None
+        if draft is None or company is None:
+            return True
+        if draft.status != "draft" or draft.edited or not draft.subject or _stopped(deal, draft):
+            return True
+        before = (draft.updated_at, draft.step)
+        subject, body, written_by, _earlier, _contact = _compose(
+            session, deal, company, None, draft)
+        if written_by != "claude":
+            return False
+        # Somebody may have sent, edited or redrafted it while Claude wrote.
+        session.refresh(draft)
+        if (draft.updated_at, draft.step) != before or draft.status != "draft" or draft.edited:
+            return True
+        draft.subject = subject
+        draft.body = body
+        draft.written_by = written_by
+        draft.updated_at = _utcnow()
+        session.commit()
+        return True
 
 
 def _deal_and_company(session: Session, deal_id: int, user: User):
@@ -461,6 +561,13 @@ def send_mail(deal_id: int, payload: SendIn,
     if _stopped(deal, draft):
         raise HTTPException(status_code=400, detail="This deal has moved past "
                             "Contacted, so the follow-ups stop here.")
+    # A prospect books the call through the button under the mail, always, and
+    # the text says so. Without a booking page there is no button, and the
+    # mail would point at nothing.
+    if not tracking.booking_page(user):
+        raise HTTPException(status_code=400, detail="Add your booking page under "
+                            "Settings first: every mail sends the prospect there "
+                            "to book the call.")
 
     # What is on the screen is what goes, including edits not saved yet.
     data = payload.dict(exclude_unset=True)

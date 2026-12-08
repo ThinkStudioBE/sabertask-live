@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
-from .. import config, settings_store, hubspot, mailbox, visibility
+from .. import config, settings_store, hubspot, mailbox, tracking, visibility
 from ..auth import current_user, is_admin
 from ..db import get_session
 from ..models import User
@@ -50,7 +50,10 @@ def meta(session: Session = Depends(get_session), user: User = Depends(current_u
         # installation. A manager sees the whole floor; an admin decides what
         # there is to see, and only the screens that change things ask.
         "me": dict(user_dict(user), is_admin=is_admin(user),
-                   sees_all=visibility.sees_all(user)),
+                   sees_all=visibility.sees_all(user),
+                   # Whether a mail of theirs carries the booking button: their
+                   # own page or the house one. Send waits for it.
+                   can_book=bool(tracking.booking_page(user))),
         # Whether this user can send from their own mailbox, and as whom. The
         # mail tab reads it to decide which button to show.
         "mailbox": dict(mailbox.status(session, user), can_setup=is_admin(user)),
