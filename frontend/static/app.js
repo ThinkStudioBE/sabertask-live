@@ -506,9 +506,11 @@ function viewPipeline() {
     + '<button class="btn sm' + (state.pipelineView === 'board' ? ' primary' : '') + '" data-view="board">Board</button>'
     + '<button class="btn sm' + (state.pipelineView === 'list' ? ' primary' : '') + '" data-view="list">List</button>'
     + '<span class="divider"></span>'
-    + '<button class="btn sm" data-act="mail-draft-all" title="Write a first mail for every deal '
-    + 'that has none yet. Each one is still read and sent by hand, on the deal itself.">'
-    + 'Draft every open mail</button>'
+    + (state.draftingAll
+      ? '<button class="btn sm busy" disabled><span class="spinner inline"></span>Writing the open mails</button>'
+      : '<button class="btn sm" data-act="mail-draft-all" title="Write a first mail for every deal '
+        + 'that has none yet. Each one is still read and sent by hand, on the deal itself.">'
+        + 'Draft every open mail</button>')
     + '</div>';
 
   return html + (state.pipelineView === 'board' ? boardHtml(data) : dealListHtml(data));
@@ -1369,9 +1371,23 @@ function mailEditor(row) {
       + '</div></div>';
   }
 
+  // Writing takes the model a while. Until it is back the tab says so, and the
+  // buttons are gone: a second press would only write it twice.
+  if (state.mailWriting === row.deal_id) {
+    html += '<div class="mail-writing"><div class="spinner sm"></div><div>'
+      + '<strong>Writing ' + (row.step ? 'follow-up ' + row.step
+        : row.subject ? 'the mail again' : 'the mail') + '</strong>'
+      + '<div class="co-sub">' + (row.step ? 'It reads the mails above first. ' : '')
+      + 'This can take up to half a minute. The mail appears here as soon as it is done.'
+      + '</div></div></div>';
+    return html;
+  }
+
   if (!row.subject && row.preparing) {
-    html += '<div class="empty">' + (row.step ? 'Follow-up ' + row.step : 'The first mail')
-      + ' is being written. It will be here in a moment: reopen this tab to see it.</div>';
+    html += '<div class="mail-writing"><div class="spinner sm"></div><div>'
+      + '<strong>' + (row.step ? 'Follow-up ' + row.step : 'The first mail')
+      + ' is being written</strong><div class="co-sub">It will be here in a moment: '
+      + 'reopen this tab to see it.</div></div></div>';
   } else if (!row.subject && row.step) {
     html += '<div class="empty">This follow-up is not written yet. It is argued '
       + 'from the mails above, so it writes itself.</div>';
@@ -2752,18 +2768,46 @@ document.addEventListener('click', function (event) {
   }
 
   if (act === 'mail-draft-all') {
-    toast('Writing the open ones');
+    if (state.draftingAll) return;
+    state.draftingAll = true;
+    target.disabled = true;
+    target.classList.add('busy');
+    target.innerHTML = '<span class="spinner inline"></span>Writing the open mails';
+    toast('Writing the open ones. This takes a while with many deals.');
     api('/api/mail/draft-all?scope=team', { method: 'POST', body: {} })
       .then(function (result) {
+        state.draftingAll = false;
         toast(result.written ? result.written + ' drafted' : 'Nothing left to draft');
         load();
-      }).catch(function (error) { toast(error.message); });
+      }).catch(function (error) {
+        state.draftingAll = false;
+        toast(error.message);
+        load();
+      });
   }
 
   if (act === 'mail-draft') {
-    api('/api/mail/' + mailDeal() + '/draft', { method: 'POST', body: {} })
-      .then(function () { toast('Drafted'); afterMail(); })
-      .catch(function (error) { toast(error.message); });
+    // The flag lives in state, not on the button, so a repaint of the drawer
+    // while the model writes still shows that it is writing.
+    var writingId = mailDeal();
+    if (!writingId || state.mailWriting === writingId) return;
+    var writingRow = (state.drawer.data && state.drawer.data.mail) || {};
+    state.mailWriting = writingId;
+    paintDrawer();
+    api('/api/mail/' + writingId + '/draft', { method: 'POST', body: {} })
+      .then(function () {
+        state.mailWriting = null;
+        toast(writingRow.step ? 'Follow-up ' + writingRow.step + ' drafted' : 'Drafted');
+        // Back on the same deal if it is still open; somebody who moved on to
+        // another deal meanwhile is left where they are.
+        if (mailDeal() === writingId) openDeal(writingId, true);
+        load();
+      })
+      .catch(function (error) {
+        state.mailWriting = null;
+        if (mailDeal() === writingId) paintDrawer();
+        toast(error.message);
+      });
   }
 
   if (act === 'mail-save') {

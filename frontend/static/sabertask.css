@@ -878,6 +878,16 @@ table.list tbody tr:hover td.act-col { background: var(--brand-50); }
            border: 2.5px solid var(--brand-100); border-top-color: var(--brand);
            animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.spinner.sm { width: 22px; height: 22px; flex: none; }
+.spinner.inline { display: inline-block; width: 12px; height: 12px; border-width: 2px;
+                  vertical-align: -2px; margin-right: 7px; }
+/* A button that is working is not a button that is off: it stays readable. */
+.btn.busy:disabled { opacity: .85; cursor: progress; }
+/* The mail being written, where the mail will appear. */
+.mail-writing { display: flex; align-items: center; gap: 13px; margin: 12px 0;
+                padding: 16px 18px; border-radius: 10px; background: var(--brand-50);
+                border: 1px solid var(--brand-100); }
+.mail-writing .co-sub { margin: 2px 0 0; }
 /* Someone who has asked not to see motion gets a pulse instead of a wheel. */
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: none; border-top-color: var(--brand-100);
