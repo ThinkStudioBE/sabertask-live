@@ -1582,8 +1582,9 @@ function mailboxPanel() {
     + 'leaves from the mailbox of whoever presses Send: your own address, a '
     + 'copy in your Sent folder, and the reply back to you. It goes through '
     + 'your own Google Workspace, set up by you. Think Studio, who built this, '
-    + 'never holds a key to it, and this platform can send as you but cannot '
-    + 'read your mail.</div>';
+    + 'never holds a key to it. This platform can send as you and see who a '
+    + 'mail is from and its subject, so it can tell when a prospect answered. It '
+    + 'never sees the text of any mail.</div>';
 
   if (!box.configured) {
     // Only an admin can do anything about it, so only an admin is told.
@@ -1606,8 +1607,14 @@ function mailboxPanel() {
       + (box.problem
           ? '<div class="hs-warn" style="margin:10px 0 0">' + esc(box.problem) + '</div>'
           : '')
+      + (box.sees_replies ? ''
+          : '<div class="hs-warn" style="margin:10px 0 0"><strong>Connect once more, '
+            + 'and tick both permissions.</strong> Google now also asks to see who '
+            + 'your mails are from and their subject, never the text. That is how the '
+            + 'platform will know a prospect answered, so no follow-up goes to '
+            + 'somebody who already did. Sending keeps working in the meantime.</div>')
       + '<div class="set-add" style="margin-top:12px">'
-      + '<a class="btn sm" href="/api/mailbox/connect">Connect again</a>'
+      + '<a class="btn sm' + (box.sees_replies ? '' : ' primary') + '" href="/api/mailbox/connect">Connect again</a>'
       + '<button class="btn sm" data-act="mailbox-disconnect">Disconnect</button>'
       + '</div>';
   } else if (!box.can_connect) {
@@ -1619,8 +1626,10 @@ function mailboxPanel() {
   } else {
     body = '<div class="hs-state off"><strong>Your mailbox is not connected</strong>'
       + '<div class="co-sub">Connect it once and you can send a first mail '
-      + 'straight from a deal, as yourself. Google asks for one permission: '
-      + 'to send mail on your behalf.' + ((box.domains || []).length
+      + 'straight from a deal, as yourself. Google asks for two permissions: '
+      + 'to send mail on your behalf, and to see who a mail is from and its '
+      + 'subject (never the text), so the platform can tell when a prospect '
+      + 'answered. Tick both.' + ((box.domains || []).length
           ? ' Only a mailbox at ' + box.domains.map(esc).join(' or ') + ' can be connected.'
           : '') + '</div></div>'
       + '<div class="set-add" style="margin-top:12px">'

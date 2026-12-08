@@ -16,15 +16,17 @@ to automatic sending later. This file is what that later step needs.
 
 ## What is missing before it can be switched on
 
-1. **Seeing replies. This is the one that matters.** Today the Gmail connection
-   asks for `gmail.send` only, so the platform cannot see that a prospect
-   answered. A person sees it in their inbox and moves the deal. An automatic
-   run cannot, and would send follow-up 2 to somebody who has just replied.
-   - Ask for `gmail.metadata` as well. It gives headers only, never the text of
-     a mail. Sabertask's Google client is Internal, so Google does not have to
-     review the app.
-   - Every rep connects their mailbox once more to grant it.
-   - The check: the first mail's Gmail thread holds a message from the
+1. **Seeing replies. This is the one that matters.** A person sees a reply in
+   their inbox and moves the deal. An automatic run would not, and would send
+   follow-up 2 to somebody who has just replied.
+   - **The permission is in place since 2026-12-08 (v=73).** The Gmail
+     connection asks for `gmail.metadata` beside `gmail.send`. It gives headers
+     only, never the text of a mail. Sabertask's Google client is Internal, so
+     Google does not have to review the app.
+   - What was granted is kept in `mailbox.scopes`; `mailbox.sees_replies(box)`
+     says whether replies can be seen. A mailbox connected before that date
+     has not granted it, and Settings asks its owner to connect once more.
+   - **Still to build:** the check itself. The first mail's Gmail thread holds a message from the
      prospect's domain that is not an automatic reply (no `Auto-Submitted`
      header). If so, move the deal to Engaged and the cadence stops. A bounce
      from `mailer-daemon` means the address is bad: hold the deal for a person.

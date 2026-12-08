@@ -7,8 +7,10 @@ servers, the customer's domain tells receivers to quarantine exactly that, and
 the relays that could be used forbid unsolicited mail in their terms.
 
 So each user connects their own Google Workspace mailbox, once, and the
-platform sends through it. The permission asked for is `gmail.send`: this code
-can send as the user and can read nothing.
+platform sends through it. The permissions asked for are `gmail.send` and
+`gmail.metadata`: this code can send as the user, and can see who a mail is
+from and its subject, so it can tell that a prospect answered before a
+follow-up goes. It can never read the text of a mail.
 
 What is kept is the user's refresh token, encrypted with a key derived from
 the session secret. It never leaves this module: the rest of the app only
@@ -37,9 +39,14 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
-# Who they are, and permission to send. Not to read, not to label, not to
-# delete: a sales tool has no business in anybody's inbox.
-SCOPES = "openid email https://www.googleapis.com/auth/gmail.send"
+# Who they are, permission to send, and permission to see the headers of a
+# mail (from, to, subject, date), so a reply from a prospect can be noticed.
+# Not the text, not to label, not to delete: a sales tool has no business
+# reading anybody's mail. Asked for since 2026-12-08, for automatic follow-ups
+# later (docs/automatic-follow-ups.md).
+SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+READ_SCOPE = "https://www.googleapis.com/auth/gmail.metadata"
+SCOPES = "openid email " + SEND_SCOPE + " " + READ_SCOPE
 STATE_MAX_AGE = 600
 ADDRESS = re.compile(r"^[^@\s<>,;]+@[^@\s<>,;]+\.[A-Za-z]{2,}$")
 # The name a contact gets when the company published a mailbox and no person.
@@ -290,7 +297,8 @@ def finish(session: Session, user: User, code: str) -> Mailbox:
     if not refresh or not access:
         raise MailboxError("Google gave no lasting permission. Try again and "
                            "allow sending when it asks.", "no_permission")
-    if "gmail.send" not in (tokens.get("scope") or ""):
+    granted = (tokens.get("scope") or "").split()
+    if SEND_SCOPE not in granted:
         raise MailboxError("The permission to send was not ticked.",
                            "no_permission")
     try:
@@ -312,6 +320,9 @@ def finish(session: Session, user: User, code: str) -> Mailbox:
     box.provider = "google"
     box.email = address
     box.refresh_token = _seal(refresh)
+    # Seeing replies may be left unticked: sending still works, and Settings
+    # asks to connect again.
+    box.scopes = " ".join(granted)
     box.connected_at = datetime.utcnow()
     box.last_error = None
     session.add(box)
@@ -340,6 +351,12 @@ def disconnect(session: Session, user: User) -> bool:
     return True
 
 
+def sees_replies(box: Optional[Mailbox]) -> bool:
+    """Whether this mailbox granted the permission to see that a prospect
+    answered. A mailbox connected before it was asked for has not."""
+    return bool(box and box.scopes and READ_SCOPE in box.scopes.split())
+
+
 def status(session: Session, user: User) -> dict:
     """What the screens may know. Never the token."""
     box = session.get(Mailbox, user.id)
@@ -352,6 +369,7 @@ def status(session: Session, user: User) -> dict:
         "connected": box is not None,
         "email": box.email if box else None,
         "problem": box.last_error if box else None,
+        "sees_replies": sees_replies(box),
         "domains": config.MAILBOX_DOMAINS,
         # Whether this user's own sign-in address is one they could connect.
         "own_address": allowed(user.email, user),

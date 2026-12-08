@@ -743,7 +743,8 @@ RESET_MAX_AGE = 3600
 # ------------------------------------------------------------ own mailbox ---
 # A cold mail leaves from the mailbox of whoever pressed Send. Each user
 # connects their own Google Workspace mailbox once, and the platform may then
-# send as them and nothing else: it cannot read their mail.
+# send as them and see who a mail is from and its subject, so it can tell a
+# prospect answered. It cannot read the text of their mail.
 #
 # The two values come from an OAuth client made in the customer's own Google
 # Cloud, so the consent screen is theirs and only their people can connect.

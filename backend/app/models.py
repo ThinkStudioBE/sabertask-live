@@ -315,10 +315,11 @@ class SentMail(SQLModel, table=True):
 class Mailbox(SQLModel, table=True):
     """One user's own mailbox, connected so the platform can send as them.
 
-    The permission asked for is sending and nothing else, so this row cannot
-    be used to read anybody's mail. The token is stored encrypted and is never
-    returned by any endpoint: the screens only ever learn that a mailbox is
-    connected and which address it is.
+    The permissions asked for are sending, and seeing who a mail is from and
+    its subject (`gmail.metadata`), so the platform can tell a prospect has
+    answered. Never the text of a mail. The token is stored encrypted and is
+    never returned by any endpoint: the screens only ever learn that a mailbox
+    is connected, which address it is, and whether replies can be seen.
     """
 
     user_id: int = Field(primary_key=True)
@@ -328,6 +329,9 @@ class Mailbox(SQLModel, table=True):
     connected_at: datetime = Field(default_factory=utcnow)
     last_sent_at: Optional[datetime] = None
     last_error: Optional[str] = None
+    # What Google granted, as it said it: space-separated scopes. Empty for a
+    # mailbox connected before replies were asked for (2026-12-08).
+    scopes: Optional[str] = None
 
 
 class Lead(SQLModel, table=True):
